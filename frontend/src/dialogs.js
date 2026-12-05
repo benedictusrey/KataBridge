@@ -63,7 +63,7 @@ export function applyThemeMode(theme) {
     delete doc.dataset.mode;
   }
   try {
-    localStorage.setItem('dictiden-theme', theme || 'system');
+    localStorage.setItem('katabridge-theme', theme || 'system');
   } catch {
     // ignore storage failures in restricted contexts
   }
@@ -515,7 +515,7 @@ export function createDialogControllers(api, store) {
     exportBtn.addEventListener('click', async () => {
       const dest = await api.pickSavePath({
         title: 'Export custom dictionary',
-        defaultPath: 'dictiden-custom-words.jsonl',
+        defaultPath: 'katabridge-custom-words.jsonl',
         filters: [{ name: 'JSON Lines', extensions: ['jsonl'] }],
       });
       if (api.isTauri && !dest) return;

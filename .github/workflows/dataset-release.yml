@@ -23,11 +23,11 @@ jobs:
       - name: Run pipeline unit tests
         run: python -m unittest pipeline/tests/test_pipeline.py
 
-      - name: Build full DictIDEN core dataset
+      - name: Build full KataBridge core dataset
         run: python pipeline/build_dataset.py --profile full
 
       - name: Compress core database
-        run: gzip -9 -c outputs/dictiden-core.db > outputs/dictiden-core.db.gz
+        run: gzip -9 -c outputs/katabridge-core.db > outputs/katabridge-core.db.gz
 
       - name: Compute release tag
         id: tag
@@ -50,9 +50,9 @@ jobs:
               "build_date": manifest["build_date"],
               "profile": manifest["profile"],
               "sha256": manifest["sha256"],
-              "download_url": f"https://github.com/{repo}/releases/download/{tag}/dictiden-core.db.gz",
+              "download_url": f"https://github.com/{repo}/releases/download/{tag}/katabridge-core.db.gz",
               "entry_count": manifest.get("counts", {}).get("entries_total"),
-              "notes": f"DictIDEN core dataset ({manifest['profile']}, {tag})",
+              "notes": f"KataBridge core dataset ({manifest['profile']}, {tag})",
           }
           Path("outputs/update-manifest.json").write_text(
               json.dumps(update_manifest, indent=2) + "\n", encoding="utf-8"
@@ -63,9 +63,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
-          name: DictIDEN Core Dataset (${{ steps.tag.outputs.tag }})
+          name: KataBridge Core Dataset (${{ steps.tag.outputs.tag }})
           generate_release_notes: true
           files: |
-            outputs/dictiden-core.db.gz
+            outputs/katabridge-core.db.gz
             outputs/manifest.json
             outputs/update-manifest.json

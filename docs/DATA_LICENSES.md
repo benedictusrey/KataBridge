@@ -1,9 +1,9 @@
-# DictIDEN Licensing & Dataset Attributions
+# KataBridge Licensing & Dataset Attributions
 
 ## Dual-Licensing Statement
 
-- **Application & Pipeline Source Code:** Licensed under the [MIT License](../LICENSE) (Copyright 2026 DictIDEN Contributors).
-- **Compiled Lexicon (`dictiden-core.db`) & `pipeline/` Output:** Licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)** due to ShareAlike obligations from upstream lexical datasets.
+- **Application & Pipeline Source Code:** Licensed under the [MIT License](../LICENSE) (Copyright 2026 KataBridge Contributors).
+- **Compiled Lexicon (`katabridge-core.db`) & `pipeline/` Output:** Licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)** due to ShareAlike obligations from upstream lexical datasets.
 
 ## Upstream Dataset Attributions
 
@@ -39,4 +39,4 @@
 
 ## Optional OSI / CC-BY-SA-Only Build
 
-- Passing `--no-kbbi` to `pipeline/build_dataset.py` excludes `kbbi_v6` and builds `dictiden-core.db` strictly from OSI / CC-BY-SA / CC0 upstream datasets.
+- Passing `--no-kbbi` to `pipeline/build_dataset.py` excludes `kbbi_v6` and builds `katabridge-core.db` strictly from OSI / CC-BY-SA / CC0 upstream datasets.

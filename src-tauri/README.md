@@ -10,5 +10,5 @@ Tauri v2 desktop runtime, SQLite search engine, Win32 integrations, and installe
   - [`user_store.rs`](src/user_store.rs) — Settings JSON, history, bookmarks, custom words, `.jsonl`/`.tsv` pack importer.
   - [`clipboard.rs`](src/clipboard.rs) — Guarded Win32 clipboard listener.
   - [`updater.rs`](src/updater.rs) — SHA-256 + integrity-verified dataset updater.
-- [`tauri.conf.json`](tauri.conf.json) & [`Cargo.toml`](Cargo.toml) — Bundle targets (`DictIDEN.exe`, NSIS, MSI) and Rust crate manifest.
-- [`resources/`](resources) — Packaged `dictiden-core.db` embedded into Windows installers.
+- [`tauri.conf.json`](tauri.conf.json) & [`Cargo.toml`](Cargo.toml) — Bundle targets (`KataBridge.exe`, NSIS, MSI) and Rust crate manifest.
+- [`resources/`](resources) — Packaged `katabridge-core.db` embedded into Windows installers.

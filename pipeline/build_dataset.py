@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible stdlib-only ETL pipeline for DictIDEN core SQLite database."""
+"""Reproducible stdlib-only ETL pipeline for KataBridge core SQLite database."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ PIPELINE_DIR = Path(__file__).resolve().parent
 WORKSPACE_ROOT = PIPELINE_DIR.parent
 DEFAULT_SOURCES_PATH = PIPELINE_DIR / "sources.json"
 DEFAULT_SCHEMA_PATH = PIPELINE_DIR / "schema.sql"
-USER_AGENT = "DictIDEN-ETL/1.0"
+USER_AGENT = "KataBridge-ETL/1.0"
 CHUNK_SIZE = 64 * 1024
 
 WN_POS_MAP = {
@@ -1510,7 +1510,7 @@ def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
                 tags = obj.get("tags") or []
 
                 entry_id = upsert_entry(
-                    conn, headword, lang, ipa, None, "dictiden_modern"
+                    conn, headword, lang, ipa, None, "katabridge_modern"
                 )
                 if definition:
                     add_sense(
@@ -1524,7 +1524,7 @@ def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
                         antonyms=antonyms,
                         tags=tags,
                         headword_norm=headword_norm,
-                        source="dictiden_modern",
+                        source="katabridge_modern",
                     )
                 if id_gloss:
                     add_sense(
@@ -1536,7 +1536,7 @@ def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
                         examples=examples,
                         tags=tags,
                         headword_norm=headword_norm,
-                        source="dictiden_modern",
+                        source="katabridge_modern",
                     )
 
 
@@ -1833,7 +1833,7 @@ def run_build(args: argparse.Namespace) -> int:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build DictIDEN core SQLite database from open-source lexical datasets."
+        description="Build KataBridge core SQLite database from open-source lexical datasets."
     )
     parser.add_argument(
         "--profile",
@@ -1853,8 +1853,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--out",
-        default=str(WORKSPACE_ROOT / "outputs" / "dictiden-core.db"),
-        help="Output path for compiled dictiden-core.db.",
+        default=str(WORKSPACE_ROOT / "outputs" / "katabridge-core.db"),
+        help="Output path for compiled katabridge-core.db.",
     )
     parser.add_argument(
         "--manifest",
@@ -1863,7 +1863,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--sync-resource",
-        default=str(WORKSPACE_ROOT / "src-tauri" / "resources" / "dictiden-core.db"),
+        default=str(WORKSPACE_ROOT / "src-tauri" / "resources" / "katabridge-core.db"),
         help="Resource sync path (empty string to skip).",
     )
     parser.add_argument(

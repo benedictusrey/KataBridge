@@ -554,7 +554,7 @@ test('test_compact_toolbar_has_dir_cycle_button_and_hidden_attr_respected', asyn
         user_entries: 0,
         imported_entries: 0,
         imported_phrases: 0,
-        active_core_path: 'outputs/dictiden-core.db',
+        active_core_path: 'outputs/katabridge-core.db',
         data_dir: 'data',
       };
     },

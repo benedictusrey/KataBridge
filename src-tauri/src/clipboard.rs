@@ -176,7 +176,7 @@ pub fn spawn_clipboard_watcher(
     use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
     std::thread::Builder::new()
-        .name("dictiden-clipboard-watcher".to_string())
+        .name("katabridge-clipboard-watcher".to_string())
         .spawn(move || {
             let mut last_seq: Option<u32> = None;
             loop {
@@ -262,7 +262,7 @@ mod tests {
             None
         );
         assert_eq!(
-            filter_clipboard_candidate("C:\\Program Files\\DictIDEN", true),
+            filter_clipboard_candidate("C:\\Program Files\\KataBridge", true),
             None
         );
         assert_eq!(

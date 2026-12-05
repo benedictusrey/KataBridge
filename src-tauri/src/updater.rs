@@ -511,9 +511,9 @@ mod tests {
             "build_date": "2026-12-05T07:00:00Z",
             "profile": "full",
             "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "download_url": "https://github.com/example/DictIDEN/releases/download/dataset-20261205-1/dictiden-core.db.gz",
+            "download_url": "https://github.com/example/KataBridge/releases/download/dataset-20261205-1/katabridge-core.db.gz",
             "entry_count": 127320,
-            "notes": "DictIDEN core dataset (full)"
+            "notes": "KataBridge core dataset (full)"
         }"#;
         let parsed: UpdateManifest =
             serde_json::from_str(update_manifest_json).expect("parse update-manifest.json");

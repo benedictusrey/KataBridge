@@ -2855,7 +2855,7 @@ mod tests {
         let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("workspace root");
-        let core_path = workspace.join("outputs").join("dictiden-core.db");
+        let core_path = workspace.join("outputs").join("katabridge-core.db");
         if !core_path.is_file() {
             return;
         }
@@ -2863,7 +2863,7 @@ mod tests {
         let override_path = dir.join("missing-override.db");
         let user_path = dir.join("user.db");
         let db = open_databases(&core_path, &override_path, &user_path)
-            .expect("open real dictiden-core.db");
+            .expect("open real katabridge-core.db");
         let opts = SearchOptions::default();
 
         let cases = [

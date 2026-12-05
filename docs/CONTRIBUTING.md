@@ -1,6 +1,6 @@
-# Contributing to DictIDEN
+# Contributing to KataBridge
 
-Thank you for helping improve DictIDEN! Whether you are fixing a bug in the Rust search engine, refining the Hallmark Almanac frontend, or contributing new Indonesian/English vocabulary packs, please follow the setup, testing, and licensing rules below.
+Thank you for helping improve KataBridge! Whether you are fixing a bug in the Rust search engine, refining the Hallmark Almanac frontend, or contributing new Indonesian/English vocabulary packs, please follow the setup, testing, and licensing rules below.
 
 ## Development Setup
 
@@ -8,7 +8,7 @@ Thank you for helping improve DictIDEN! Whether you are fixing a bug in the Rust
    - Python 3.10+ (stdlib only; no `pip install` needed for the ETL pipeline).
    - Node.js 20+ (`npm install` in the repository root).
    - Rust (`rustup` stable toolchain) and Windows WebView2 runtime.
-2. **Build the core dictionary (if `outputs/dictiden-core.db` is not yet built):**
+2. **Build the core dictionary (if `outputs/katabridge-core.db` is not yet built):**
    ```powershell
    python pipeline/build_dataset.py --profile fast
    ```
@@ -32,7 +32,7 @@ npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-If you have a compiled `outputs/dictiden-core.db` present, also run the ignored real-DB benchmark test:
+If you have a compiled `outputs/katabridge-core.db` present, also run the ignored real-DB benchmark test:
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
@@ -49,7 +49,7 @@ You can contribute modern terms, domain glossaries, or bilingual corrections as 
 
 ## Strict Legal & Clean-Room Policy
 
-To keep DictIDEN 100% redistributable under its dual license (`MIT` code + `CC-BY-SA 4.0` data), all contributions **must** adhere to these rules:
+To keep KataBridge 100% redistributable under its dual license (`MIT` code + `CC-BY-SA 4.0` data), all contributions **must** adhere to these rules:
 
 - **NO proprietary dictionary binary files** or derived exports from proprietary dictionaries.
 - **NO scraped Badan Bahasa KBBI repositories** or unauthorized copies of copyrighted Indonesian dictionaries.

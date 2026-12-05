@@ -27,7 +27,7 @@ fn is_dir_writable(dir: &Path) -> bool {
         return false;
     }
     let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let probe_name = format!(".dictiden_write_probe_{}_{}", std::process::id(), seq);
+    let probe_name = format!(".katabridge_write_probe_{}_{}", std::process::id(), seq);
     let probe_path = dir.join(probe_name);
     match fs::OpenOptions::new()
         .write(true)
@@ -81,11 +81,11 @@ fn local_base_candidates() -> Vec<PathBuf> {
 /// Resolve the runtime data directory.
 ///
 /// Priority:
-/// 1. Non-empty `DICTIDEN_DATA_DIR` environment variable.
+/// 1. Non-empty `KATABRIDGE_DATA_DIR` environment variable.
 /// 2. `<base>/data` under a writable executable/workspace directory.
-/// 3. `app_data_fallback` (e.g. `%APPDATA%\DictIDEN`).
+/// 3. `app_data_fallback` (e.g. `%APPDATA%\KataBridge`).
 pub fn resolve_data_dir(app_data_fallback: &Path) -> PathBuf {
-    if let Ok(env_val) = std::env::var("DICTIDEN_DATA_DIR") {
+    if let Ok(env_val) = std::env::var("KATABRIDGE_DATA_DIR") {
         let trimmed = env_val.trim();
         if !trimmed.is_empty() {
             let env_path = PathBuf::from(trimmed);
@@ -458,17 +458,17 @@ mod tests {
         }
 
         let _guard = ENV_LOCK.lock().expect("lock env");
-        let _env_restore = EnvVarGuard::capture("DICTIDEN_DATA_DIR");
+        let _env_restore = EnvVarGuard::capture("KATABRIDGE_DATA_DIR");
         let dir = test_tmp_dir("task1_env");
         let env_dir = dir.join("custom_data");
         let fallback = dir.join("fallback");
 
-        std::env::set_var("DICTIDEN_DATA_DIR", &env_dir);
+        std::env::set_var("KATABRIDGE_DATA_DIR", &env_dir);
         let resolved = resolve_data_dir(&fallback);
         assert_eq!(resolved, env_dir);
         assert!(resolved.is_dir(), "resolved env data dir should be created");
 
-        std::env::remove_var("DICTIDEN_DATA_DIR");
+        std::env::remove_var("KATABRIDGE_DATA_DIR");
         let resolved_local = resolve_data_dir(&fallback);
         let expected_workspace_data = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()

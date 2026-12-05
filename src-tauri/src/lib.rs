@@ -67,7 +67,7 @@ pub struct DictionaryStats {
 fn resolve_bundled_core_path(app: &AppHandle) -> PathBuf {
     if let Ok(resolved) = app
         .path()
-        .resolve("resources/dictiden-core.db", BaseDirectory::Resource)
+        .resolve("resources/katabridge-core.db", BaseDirectory::Resource)
     {
         if resolved.is_file() {
             return resolved;
@@ -76,28 +76,28 @@ fn resolve_bundled_core_path(app: &AppHandle) -> PathBuf {
 
     let mut candidates = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("outputs").join("dictiden-core.db"));
-        candidates.push(cwd.join("src-tauri").join("resources").join("dictiden-core.db"));
+        candidates.push(cwd.join("outputs").join("katabridge-core.db"));
+        candidates.push(cwd.join("src-tauri").join("resources").join("katabridge-core.db"));
         if let Some(parent) = cwd.parent() {
-            candidates.push(parent.join("outputs").join("dictiden-core.db"));
+            candidates.push(parent.join("outputs").join("katabridge-core.db"));
             candidates.push(
                 parent
                     .join("src-tauri")
                     .join("resources")
-                    .join("dictiden-core.db"),
+                    .join("katabridge-core.db"),
             );
         }
     }
     if let Ok(exe) = std::env::current_exe() {
         for ancestor in exe.ancestors() {
-            let out_db = ancestor.join("outputs").join("dictiden-core.db");
+            let out_db = ancestor.join("outputs").join("katabridge-core.db");
             if out_db.is_file() {
                 return out_db;
             }
             let res_db = ancestor
                 .join("src-tauri")
                 .join("resources")
-                .join("dictiden-core.db");
+                .join("katabridge-core.db");
             if res_db.is_file() {
                 return res_db;
             }
@@ -113,7 +113,7 @@ fn resolve_bundled_core_path(app: &AppHandle) -> PathBuf {
     candidates
         .into_iter()
         .next()
-        .unwrap_or_else(|| PathBuf::from("resources/dictiden-core.db"))
+        .unwrap_or_else(|| PathBuf::from("resources/katabridge-core.db"))
 }
 
 fn resolve_default_export_dir(data_dir: &Path) -> PathBuf {
@@ -447,7 +447,7 @@ fn export_custom_words(
 ) -> Result<ExportResult, String> {
     let target = match dest_path {
         Some(raw) if !raw.trim().is_empty() => PathBuf::from(raw.trim()),
-        _ => resolve_default_export_dir(&state.data_dir).join("dictiden-custom-words.jsonl"),
+        _ => resolve_default_export_dir(&state.data_dir).join("katabridge-custom-words.jsonl"),
     };
     let count = user_store::export_custom_words_jsonl(&state.db, &target)?;
     Ok(ExportResult {
@@ -755,7 +755,7 @@ pub fn run() {
             }
 
             let show_hide_item =
-                MenuItemBuilder::with_id("tray_show_hide", "Show / Hide DictIDEN").build(app)?;
+                MenuItemBuilder::with_id("tray_show_hide", "Show / Hide KataBridge").build(app)?;
             let compact_item =
                 MenuItemBuilder::with_id("tray_compact", "Compact Mode").build(app)?;
             let clipboard_item =
@@ -768,7 +768,7 @@ pub fn run() {
                 .build()?;
 
             let mut tray_builder = TrayIconBuilder::new()
-                .tooltip("DictIDEN")
+                .tooltip("KataBridge")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -837,5 +837,5 @@ pub fn run() {
             apply_dataset_update,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running DictIDEN");
+        .expect("error while running KataBridge");
 }

@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS } from './api.js';
 
 /**
- * Create the reactive DictIDEN state store with monotonic requestSeq race-condition guards.
+ * Create the reactive KataBridge state store with monotonic requestSeq race-condition guards.
  * @param {ReturnType<import('./api.js').createApi>} api
  */
 export function createStore(api) {

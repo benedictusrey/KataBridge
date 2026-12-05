@@ -656,7 +656,7 @@ export function createMockApi() {
     async exportCustomWords(destPath = null) {
       return {
         count: customWords.length,
-        path: destPath || 'outputs/exports/dictiden-custom-words.jsonl',
+        path: destPath || 'outputs/exports/katabridge-custom-words.jsonl',
       };
     },
     async importVocabPack(path) {
@@ -679,7 +679,7 @@ export function createMockApi() {
         user_entries: customWords.length,
         imported_entries: 0,
         imported_phrases: 0,
-        active_core_path: 'outputs/dictiden-core.db',
+        active_core_path: 'outputs/katabridge-core.db',
         data_dir: 'data',
       };
     },
@@ -710,7 +710,7 @@ export function createMockApi() {
 }
 
 /**
- * Create the DictIDEN API bridge. Uses Tauri v2 IPC when running inside Tauri,
+ * Create the KataBridge API bridge. Uses Tauri v2 IPC when running inside Tauri,
  * otherwise falls back to the deterministic local mock API.
  * @param {{ forceMock?: boolean, invoke?: Function, listen?: Function, open?: Function, save?: Function }} [options]
  */

@@ -74,7 +74,7 @@ const SOURCE_LABELS = {
   wiktionary: 'Wiktionary',
   wordnet_en_30: 'WordNet',
   wordnet_bahasa: 'WordNet',
-  dictiden_modern: 'Modern Lexicon',
+  katabridge_modern: 'Modern Lexicon',
 };
 
 function formatOriginLabel(origin, source) {
@@ -115,7 +115,7 @@ export function renderToolbar(container, state, callbacks = {}) {
   if (!input) {
     container.replaceChildren();
 
-    const wordmark = el('span', 'wordmark', 'DictIDEN');
+    const wordmark = el('span', 'wordmark', 'KataBridge');
     container.appendChild(wordmark);
 
     const searchWrap = el('div', 'search-wrap');

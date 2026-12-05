@@ -1,4 +1,4 @@
-# DictIDEN
+# KataBridge
 
 Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, compact, and open-source.
 
@@ -14,7 +14,7 @@ Every directory states its role up front (with internal `README.md` guides in ea
 | [`community-packs/`](community-packs/README.md) | Yes | Curated `.jsonl` slang, modern, and technical vocab packs (`modern-id-en-slang.jsonl`) |
 | [`docs/`](docs/DATA_LICENSES.md) | Yes | Contributor guide ([CONTRIBUTING.md](docs/CONTRIBUTING.md)) & attributions ([DATA_LICENSES.md](docs/DATA_LICENSES.md)) |
 | `inputs/` | Cached local | Raw downloaded datasets (`inputs/raw/`) |
-| `outputs/` | Release artifacts | Compiled `dictiden-core.db` (`274.98 MiB`), `manifest.json`, and `outputs/release/` EXE/MSI/NSIS |
+| [`outputs/`](outputs/) | Release artifacts | Compiled `katabridge-core.db` (`275.11 MiB`), `manifest.json`, and `outputs/release/` EXE/MSI/NSIS |
 | `data/` | Runtime local | Active user database (`user.db`), settings, and optional `core-override.db` |
 | `working/` | Temporary local | Staging directory for ETL builds and progress ledger (`working/sdd/progress.md`) |
 
@@ -22,7 +22,7 @@ See [implementations.md](implementations.md) for the complete architecture, sche
 
 ## Key Features
 
-- **Offline-first dual-database engine**: Read-only `dictiden-core.db` (**489,099** entries, **1,162,422** senses, **230,054** KBBI VI senses in the compacted `full` profile; `274.98 MiB`) paired with WAL `user.db` for history, bookmarks, custom words, and imported packs.
+- **Offline-first dual-database engine**: Read-only `katabridge-core.db` (**489,099** entries, **1,162,422** senses, **230,054** KBBI VI senses in the compacted `full` profile; `275.11 MiB`) paired with WAL `user.db` for history, bookmarks, custom words, and imported packs.
 - **KBBI VI explanations on English & Indonesian lookups**: English searches show Indonesian translations, authoritative **KBBI Edisi VI** explanations, and separated English definitions cleanly in one sheet.
 - **Full & Compact modes**: Expandable two-pane Almanac workbench (`880×620`) or compact always-on-top lookup bar (`480×360`) with idle Recent/Saved quick chips, copy toast footer, theme toggle, and expandable details (`<details>`).
 - **Light & Dark themes**: OKLCH Almanac paper-ink palette with `system`, `light`, and `dark` mode support.
@@ -58,14 +58,14 @@ See [implementations.md](implementations.md) for the complete architecture, sche
 # Fast profile (excludes 2.9 GB enwiktionary stream)
 python pipeline/build_dataset.py --profile fast
 
-# Full compacted profile (streams Kaikki EN Wiktionary + KBBI VI + WordNets + packs -> 274.98 MiB)
+# Full compacted profile (streams Kaikki EN Wiktionary + KBBI VI + WordNets + packs -> 275.11 MiB)
 python pipeline/build_dataset.py --profile full
 
 # Strictly OSI/CC-BY-SA-only build (excludes KBBI VI)
 python pipeline/build_dataset.py --profile full --no-kbbi
 ```
 
-All builds write `outputs/dictiden-core.db`, `outputs/manifest.json`, and sync the resource copy to `src-tauri/resources/dictiden-core.db`.
+All builds write `outputs/katabridge-core.db`, `outputs/manifest.json`, and sync the resource copy to `src-tauri/resources/katabridge-core.db`.
 
 ### 2. Install Frontend Dependencies & Build Desktop App
 
@@ -77,7 +77,7 @@ npx tauri build
 npx tauri build --no-bundle
 ```
 
-The standalone Windows binary is emitted at `src-tauri/target/release/DictIDEN.exe` and copied into `outputs/release/` along with the `.msi` (`91.27 MiB`) and NSIS setup (`62.32 MiB`).
+The standalone Windows binary is emitted at `src-tauri/target/release/KataBridge.exe` and copied into `outputs/release/` along with the `.msi` (`91.28 MiB`) and NSIS setup (`62.32 MiB`).
 
 ### 3. Run Verification Suites
 
@@ -91,4 +91,4 @@ cargo test --release --manifest-path src-tauri/Cargo.toml search::tests::test_re
 ## Licensing
 
 - **Application & Pipeline Source Code:** [MIT License](LICENSE).
-- **Compiled Dataset (`dictiden-core.db`) & Pipeline Outputs:** Open-source CC-BY-SA 4.0 / MIT / CC0 datasets paired with KBBI Edisi VI reference corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`). See [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+- **Compiled Dataset (`katabridge-core.db`) & Pipeline Outputs:** Open-source CC-BY-SA 4.0 / MIT / CC0 datasets paired with KBBI Edisi VI reference corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`). See [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).

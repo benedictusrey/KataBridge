@@ -2,8 +2,8 @@
   "schema_version": "1",
   "build_date": "2026-12-05T11:18:46Z",
   "profile": "full",
-  "sha256": "690dfb49406477dc56f6245c7d327df14c781f6ba8ab82a5cd37ddecbc86114e",
-  "db_size_bytes": 288333824,
+  "sha256": "22037a9790f53b11716192864b45f1a6068a91aafc51145a671c9e1729a5d0be",
+  "db_size_bytes": 288473088,
   "counts": {
     "entries_total": 489099,
     "entries_en": 247611,

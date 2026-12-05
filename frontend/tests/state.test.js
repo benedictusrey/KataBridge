@@ -135,7 +135,7 @@ function makeFakeApi(overrides = {}) {
       customWords = customWords.filter((w) => w.id !== id);
     },
     async exportCustomWords() {
-      return { count: customWords.length, path: 'outputs/exports/dictiden-custom-words.jsonl' };
+      return { count: customWords.length, path: 'outputs/exports/katabridge-custom-words.jsonl' };
     },
     async importVocabPack() {
       return { inserted: 0, skipped_empty: 0, source_label: 'pack:mock.jsonl' };
@@ -156,7 +156,7 @@ function makeFakeApi(overrides = {}) {
         user_entries: customWords.length,
         imported_entries: 0,
         imported_phrases: 0,
-        active_core_path: 'outputs/dictiden-core.db',
+        active_core_path: 'outputs/katabridge-core.db',
         data_dir: 'data',
       };
     },

@@ -1,6 +1,6 @@
-# DictIDEN — Implementation Reference
+# KataBridge — Implementation Reference
 
-Comprehensive technical documentation of **DictIDEN** (`D:\GitHub Projects\DictIDEN`), an offline-first Indonesian ↔ English desktop dictionary built with Tauri v2, Rust, SQLite 3 (FTS5), and a bundled Hallmark Almanac frontend.
+Comprehensive technical documentation of **KataBridge** (`Repository root`), an offline-first Indonesian ↔ English desktop dictionary built with Tauri v2, Rust, SQLite 3 (FTS5), and a bundled Hallmark Almanac frontend.
 
 ---
 
@@ -10,9 +10,9 @@ Comprehensive technical documentation of **DictIDEN** (`D:\GitHub Projects\DictI
 - **Portable workspace layout:**
   - `inputs/raw/` — Cached downloaded raw open-source corpora and JSONL datasets.
   - `working/` — Intermediate SQLite staging (`working/staging/build.db`) and test scratch directories.
-  - `data/` — Runtime writable user directory (`user.db`, `settings.json`, `core-override.db`) when launched from a writable workspace/app folder; falls back to `%APPDATA%\DictIDEN` when installed in read-only directories such as `Program Files`, or honors `DICTIDEN_DATA_DIR`.
-  - `outputs/` & `outputs/release/` — Compiled `dictiden-core.db`, `manifest.json`, Windows binary (`DictIDEN.exe`), and installers (`.exe` NSIS, `.msi` WiX).
-- **Split storage model:** An immutable, read-only **core database** (`dictiden-core.db` or downloaded `core-override.db`) paired with a read-write WAL **user database** (`user.db`) for personal words, imported `.jsonl`/`.tsv` vocabulary packs, search history, and bookmarks. User customizations survive core database upgrades cleanly.
+  - `data/` — Runtime writable user directory (`user.db`, `settings.json`, `core-override.db`) when launched from a writable workspace/app folder; falls back to `%APPDATA%\KataBridge` when installed in read-only directories such as `Program Files`, or honors `KATABRIDGE_DATA_DIR`.
+  - `outputs/` & `outputs/release/` — Compiled `katabridge-core.db`, `manifest.json`, Windows binary (`KataBridge.exe`), and installers (`.exe` NSIS, `.msi` WiX).
+- **Split storage model:** An immutable, read-only **core database** (`katabridge-core.db` or downloaded `core-override.db`) paired with a read-write WAL **user database** (`user.db`) for personal words, imported `.jsonl`/`.tsv` vocabulary packs, search history, and bookmarks. User customizations survive core database upgrades cleanly.
 - **Sub-millisecond steady-state lookups:** Prepared statement caching, readonly memory-mapped SQLite I/O (`mmap_size`, `cache_size`, `temp_store = MEMORY`), bounded Levenshtein fuzzy matching, and prefix-pruned suggestion queries.
 
 ---
@@ -20,7 +20,7 @@ Comprehensive technical documentation of **DictIDEN** (`D:\GitHub Projects\DictI
 ## 2. Repository Layout
 
 ```text
-D:\GitHub Projects\DictIDEN\
+Repository root\
 ├── .github/workflows/dataset-release.yml   # Automated corpus build & release workflow
 ├── community-packs/
 │   ├── modern-id-en-slang.jsonl            # 161 curated EN/ID modern, slang, tech & everyday entries
@@ -46,7 +46,7 @@ D:\GitHub Projects\DictIDEN\
 │       ├── render.test.js                  # 9 JSDOM + CSS computed-style & XSS regression tests
 │       └── state.test.js                   # 6 store, race-guard, history/bookmark & mock API tests
 ├── outputs/
-│   ├── dictiden-core.db                    # Compiled full SQLite core lexicon (288.33 MB)
+│   ├── katabridge-core.db                    # Compiled full SQLite core lexicon (288.33 MB)
 │   ├── manifest.json                       # SHA-256, build timestamp, counts, and source metadata
 │   └── release/                            # Ready-to-ship EXE, NSIS setup, MSI installer & DB copy
 ├── pipeline/
@@ -59,7 +59,7 @@ D:\GitHub Projects\DictIDEN\
 │   ├── README.md                           # Folder overview
 │   ├── capabilities/default.json           # Tauri v2 capability permissions
 │   ├── icons/                              # Windows .ico and PNG icons (32, 128, @2x)
-│   ├── resources/dictiden-core.db          # Bundled copy hashed into Windows installers
+│   ├── resources/katabridge-core.db          # Bundled copy hashed into Windows installers
 │   ├── src/
 │   │   ├── clipboard.rs                    # Guarded Win32 WM_CLIPBOARDUPDATE watcher
 │   │   ├── db.rs                           # Core/user DB opening, fast schema check & reload_core_db
@@ -94,7 +94,7 @@ D:\GitHub Projects\DictIDEN\
 | `wikidepia_id` | Wikidepia Indonesian Wordlist (`wordlist.txt`) | Supplemental Indonesian spell/suggestion lexicon (`is_root = 0`) | CC-BY-SA | `fast`, `full` |
 | `outparse_en` | Outparse English Dictionary Wordlist (`words.txt`) | Core English spell lexicon (`is_root = 1`) and `enwiktionary` keep-set | CC0-1.0 | `fast`, `full` |
 | `enwiktionary` | Kaikki English Wiktionary (`raw-wiktextract-data.jsonl.gz`, 2.94 GB) | Streamed English + Indonesian entries, irregular forms, slang/neologisms, EN→ID translations & examples | CC-BY-SA-4.0 / GFDL | `full` |
-| `dictiden_modern` | [modern-id-en-slang.jsonl](file:///D:/GitHub%20Projects/DictIDEN/community-packs/modern-id-en-slang.jsonl) | Curated modern slang, Indonesian colloquialisms, AI/tech vocabulary, and common everyday words (incl. `crowdfund`, `doomscroll`, `daring`, `gabut`) | Project pack | `fast`, `full` |
+| `katabridge_modern` | [modern-id-en-slang.jsonl](file:///./community-packs/modern-id-en-slang.jsonl) | Curated modern slang, Indonesian colloquialisms, AI/tech vocabulary, and common everyday words (incl. `crowdfund`, `doomscroll`, `daring`, `gabut`) | Project pack | `fast`, `full` |
 
 Builds also support `--no-kbbi` to produce strictly OSI/CC-BY-SA-redistributable core databases without Kemendikdasmen RI KBBI VI data.
 
@@ -107,7 +107,7 @@ Builds also support `--no-kbbi` to produce strictly OSI/CC-BY-SA-redistributable
    - Ingests all `lang_code in {'en', 'id'}` records with resumable HTTP Range support on download, deferring `form-of`/`alt-of` inflections (like `went -> go`) into `forms`.
    - For **EN-monolingual-only** records (`not id_translations`, not in `core_en_set`, and not already present in `entries`), retains records carrying modern/internet/slang/computing/idiom tags (`wc <= 3`), non-archaic entries with IPA (`wc <= 2`), non-archaic closed-class POS (`adv`, `conj`, `prep`, `pron`, `det`, `intj`, `num`, `particle`, `article`), or multi-sense / inflected / example-bearing lowercase single words — pruning ~386k obscure singletons (chemical compounds, mineral names, archaic stubs, multi-word proverbs).
    - Caps `enwiktionary` etymology at 140 chars, bilingual examples at 2 per sense, monolingual EN examples at 1 per sense, and senses at 8 per `(entry, pos, target_lang)`.
-5. **Community Packs (`ingest_community_packs`)**: Merges JSONL records from `community-packs/` under `source = 'dictiden_modern'`.
+5. **Community Packs (`ingest_community_packs`)**: Merges JSONL records from `community-packs/` under `source = 'katabridge_modern'`.
 6. **Finalization (`finalize_db`)**:
    - Deletes zero-sense shell entries and orphan forms.
    - Rebuilds and optimizes `entries_fts` and `phrases_fts`.
@@ -116,7 +116,7 @@ Builds also support `--no-kbbi` to produce strictly OSI/CC-BY-SA-redistributable
 
 ### 3.3 Compacted SQLite Schema (`pipeline/schema.sql`)
 
-Key size & speed optimizations reducing `dictiden-core.db` from **448.07 MiB -> 274.98 MiB** (**-38.6%**) without losing any Indonesian/KBBI VI coverage or bilingual pairs:
+Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -> 275.11 MiB** (**-38.6%**) without losing any Indonesian/KBBI VI coverage or bilingual pairs:
 
 - `PRAGMA page_size = 8192;` (better B-tree fan-out and compression density for release installers).
 - `spell_lexicon` uses `WITHOUT ROWID` on `PRIMARY KEY(word_norm, lang)`.
@@ -126,8 +126,8 @@ Key size & speed optimizations reducing `dictiden-core.db` from **448.07 MiB -> 
 ### 3.4 Current Production Build Metrics (`outputs/manifest.json`)
 
 - **Build Profile:** `full` (`2026-12-05T11:18:46Z`)
-- **File Size:** `288,333,824` bytes (`274.98 MiB`)
-- **SHA-256:** `690dfb49406477dc56f6245c7d327df14c781f6ba8ab82a5cd37ddecbc86114e` (identical across `outputs/dictiden-core.db`, `src-tauri/resources/dictiden-core.db`, and `outputs/release/dictiden-core.db`)
+- **File Size:** `288,473,088` bytes (`275.11 MiB`)
+- **SHA-256:** `22037a9790f53b11716192864b45f1a6068a91aafc51145a671c9e1729a5d0be` (identical across `outputs/katabridge-core.db`, `src-tauri/resources/katabridge-core.db`, and `outputs/release/katabridge-core.db`)
 - **Counts:**
   - Total entries: **489,099** (`247,611` EN, `241,488` ID)
   - Total senses: **1,162,422** (`749,062` target EN, `413,360` target ID)
@@ -162,7 +162,7 @@ Key size & speed optimizations reducing `dictiden-core.db` from **448.07 MiB -> 
 ### 4.3 User Store, Clipboard Watcher, Updater & Tauri IPC (`user_store.rs`, `clipboard.rs`, `updater.rs`, `lib.rs`)
 - **Guarded Clipboard Monitor (`clipboard.rs`):** Message-only Win32 `WM_CLIPBOARDUPDATE` listener with URL/path/UUID/code/multi-line/max-len filters (`<= 64` chars, `<= 4` words, excludes URLs/tokens/paragraphs) emitting `clipboard-lookup`.
 - **Safe Dataset Updater (`updater.rs`):** Enforces HTTPS/HTTP validation, safe redirect limits, manifest size caps, gzip decompression, SHA-256 verification before swap, SQLite `validate_core_db`, Windows-safe file replacement via `reload_core_db`, and atomic swap to `core-override.db`.
-- **Window & Tray (`lib.rs`):** Single-instance focus restoration, configurable global shortcut (`Ctrl+Alt+D`), layered Win32 window opacity (`0.35..=1.0`), tray menu (`Show / Hide DictIDEN`, `Compact Mode`, `Toggle Clipboard Monitor`, `Quit`), and Compact Mode geometry (`480x360`, min `380x260`, always-on-top while saving/restoring `full_bounds`).
+- **Window & Tray (`lib.rs`):** Single-instance focus restoration, configurable global shortcut (`Ctrl+Alt+D`), layered Win32 window opacity (`0.35..=1.0`), tray menu (`Show / Hide KataBridge`, `Compact Mode`, `Toggle Clipboard Monitor`, `Quit`), and Compact Mode geometry (`480x360`, min `380x260`, always-on-top while saving/restoring `full_bounds`).
 - **19 Exposed Tauri Commands:**
   `search_dictionary`, `get_entry`, `get_settings`, `update_settings`, `set_compact_mode`, `set_clipboard_monitor`, `hide_to_tray`, `list_history`, `clear_history`, `toggle_bookmark`, `list_bookmarks`, `list_custom_words`, `save_custom_word`, `delete_custom_word`, `export_custom_words`, `import_vocab_pack`, `get_dictionary_stats`, `check_dataset_update`, `apply_dataset_update`.
 
@@ -176,7 +176,7 @@ Key size & speed optimizations reducing `dictiden-core.db` from **448.07 MiB -> 
 - **XSS & Focus Integrity:** Every DOM element uses `textContent` and `createElement` (`render.js`, `dialogs.js`, `icons.js`) — zero `innerHTML`. `renderToolbar` skips overwriting `#search-input` while focused, `base.css` forces `[hidden] { display: none !important; }`, and native `<dialog>` frames guard against duplicate `showModal()`.
 
 ### 5.2 Full Mode Layout & KBBI VI Plate
-- **Toolbar:** `DictIDEN` wordmark, search input (native WebKit cancel glyph suppressed so only DictIDEN's crisp clear button shows), `Auto | En-Id | Id-En` direction group, and icon actions (`Add custom word`, `Clipboard monitor`, `Compact mode`, `Data & updates`, `Theme toggle`, `Settings`).
+- **Toolbar:** `KataBridge` wordmark, search input (native WebKit cancel glyph suppressed so only KataBridge's crisp clear button shows), `Auto | En-Id | Id-En` direction group, and icon actions (`Add custom word`, `Clipboard monitor`, `Compact mode`, `Data & updates`, `Theme toggle`, `Settings`).
 - **Left Index Rail:** 3 tabs (`Index` alphabetical neighbors synced with `ArrowUp`/`ArrowDown`, `Recent` sortable A-Z / Recent + Clear, `Saved` bookmarks).
 - **Printed Lexicon Sheet (`renderSheet`):**
   - Header with headword, IPA, direction pill, and humanized `.sheet-source` (`WordNet, Wiktionary, KBBI VI` instead of raw identifiers), plus `Edit` (for `user` entries), `Save`/`Saved`, and `Copy` (copies target-language primary sense).
@@ -201,7 +201,7 @@ Key size & speed optimizations reducing `dictiden-core.db` from **448.07 MiB -> 
 | `Ctrl+D` | Toggle bookmark on active entry |
 | `Ctrl+Shift+M` | Toggle Compact Mode |
 | `Ctrl+Shift+C` | Toggle Clipboard Monitor |
-| `Ctrl+Alt+D` | Global OS hotkey to summon & focus DictIDEN |
+| `Ctrl+Alt+D` | Global OS hotkey to summon & focus KataBridge |
 | `Esc` | Clear search query, or hide window to system tray when empty |
 | Toolbar double-click | Toggle Compact / Full Mode |
 
@@ -243,8 +243,8 @@ npx tauri build
 | Hallmark `sloplint.mjs` (static editorial app) | **0 FAIL, 0 REFLEX, 0 WARN** |
 | Impeccable `detect --json` | **`[]` (0 findings)** |
 | `src-tauri` unit tests | **30 passed, 0 failed** (1 ignored release-DB test run separately) |
-| Release real-DB benchmark (21 queries) | **`p95 = 2.13 ms`** (`0.50–2.95 ms`), KBBI VI explanations hydrated on `anytime`, `computer`, `freedom`, `algorithm`, `podcast`, `beautiful` |
-| [dictiden-core.db](file:///D:/GitHub%20Projects/DictIDEN/outputs/release/dictiden-core.db) | **288,333,824 bytes** (`274.98 MiB`), SHA-256 `690dfb49406477dc56f6245c7d327df14c781f6ba8ab82a5cd37ddecbc86114e` |
-| [DictIDEN.exe](file:///D:/GitHub%20Projects/DictIDEN/outputs/release/DictIDEN.exe) | **16,462,336 bytes** |
-| [DictIDEN_1.0.0_x64-setup.exe](file:///D:/GitHub%20Projects/DictIDEN/outputs/release/DictIDEN_1.0.0_x64-setup.exe) | **65,344,842 bytes** (`62.32 MiB`) |
-| [DictIDEN_1.0.0_x64_en-US.msi](file:///D:/GitHub%20Projects/DictIDEN/outputs/release/DictIDEN_1.0.0_x64_en-US.msi) | **95,707,136 bytes** (`91.27 MiB`) |
+| Release real-DB benchmark (21 queries) | **`p95 = 0.84 ms`** (`0.28–0.90 ms`), KBBI VI explanations hydrated on `anytime`, `computer`, `freedom`, `algorithm`, `podcast`, `beautiful` |
+| [katabridge-core.db](file:///./outputs/release/katabridge-core.db) | **288,473,088 bytes** (`275.11 MiB`), SHA-256 `22037a9790f53b11716192864b45f1a6068a91aafc51145a671c9e1729a5d0be` |
+| [KataBridge.exe](file:///./outputs/release/KataBridge.exe) | **16,462,336 bytes** |
+| [KataBridge_1.0.0_x64-setup.exe](file:///./outputs/release/KataBridge_1.0.0_x64-setup.exe) | **65,348,557 bytes** (`62.32 MiB`) |
+| [KataBridge_1.0.0_x64_en-US.msi](file:///./outputs/release/KataBridge_1.0.0_x64_en-US.msi) | **95,715,328 bytes** (`91.28 MiB`) |

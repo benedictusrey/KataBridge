@@ -581,9 +581,9 @@ class TestPipeline(unittest.TestCase):
     def test_fts5_index_and_manifest_generated(self) -> None:
         fixtures_dir = self.case_dir / "fixtures"
         work_dir = self.case_dir / "staging"
-        out_db = self.case_dir / "outputs" / "dictiden-core.db"
+        out_db = self.case_dir / "outputs" / "katabridge-core.db"
         out_manifest = self.case_dir / "outputs" / "manifest.json"
-        sync_db = self.case_dir / "resources" / "dictiden-core.db"
+        sync_db = self.case_dir / "resources" / "katabridge-core.db"
 
         fixtures_dir.mkdir(parents=True, exist_ok=True)
         (fixtures_dir / "en-wordnet-3_0").mkdir(parents=True, exist_ok=True)
@@ -765,9 +765,9 @@ class TestPipeline(unittest.TestCase):
     def test_kbbi_v6_senses_prioritized_and_tagged_source(self) -> None:
         fixtures_dir = self.case_dir / "fixtures"
         work_dir = self.case_dir / "staging"
-        out_db = self.case_dir / "outputs" / "dictiden-core.db"
+        out_db = self.case_dir / "outputs" / "katabridge-core.db"
         out_manifest = self.case_dir / "outputs" / "manifest.json"
-        sync_db = self.case_dir / "resources" / "dictiden-core.db"
+        sync_db = self.case_dir / "resources" / "katabridge-core.db"
 
         fixtures_dir.mkdir(parents=True, exist_ok=True)
         (fixtures_dir / "en-wordnet-3_0").mkdir(parents=True, exist_ok=True)

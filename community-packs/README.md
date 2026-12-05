@@ -1,6 +1,6 @@
 # Community Vocabulary Packs
 
-DictIDEN supports importing custom bilingual vocabulary packs in **JSON Lines (`.jsonl`)** or **Tab-Separated Values (`.tsv`)** format via **Data → Import vocabulary pack** (`import_vocab_pack`).
+KataBridge supports importing custom bilingual vocabulary packs in **JSON Lines (`.jsonl`)** or **Tab-Separated Values (`.tsv`)** format via **Data → Import vocabulary pack** (`import_vocab_pack`).
 
 All contributed packs must follow the [clean-room licensing rules](../docs/CONTRIBUTING.md#strict-legal--clean-room-policy) (original work or compatible `MIT` / `CC0-1.0` / `CC-BY-4.0` / `CC-BY-SA-4.0` sources only).
 
