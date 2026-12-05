@@ -77,6 +77,43 @@ _FORM_OF_PREFIXES = (
 )
 _STOP_GLOSS_PREFIXES = {"a", "an", "the", "of", "in", "on", "by", "for", "with"}
 
+KBBI_POS_MAP = {
+    "n": "noun",
+    "v": "verb",
+    "a": "adjective",
+    "adv": "adverb",
+    "p": "particle",
+    "pron": "pronoun",
+    "num": "numeral",
+    "bentuk terikat": "bound morpheme",
+}
+KBBI_REGISTER_MAP = {
+    "kl": "klasik",
+    "cak": "cakapan",
+    "ark": "arkais",
+    "ki": "kiasan",
+    "kas": "kasar",
+    "hor": "hormat",
+}
+KBBI_LEADING_MARKER_MAP = {
+    "sing": "singkatan",
+    "kp": "kependekan",
+    "ukp": "ungkapan",
+    "akr": "akronim",
+    "ki": "kiasan",
+}
+_KBBI_HTML_RE = re.compile(r"</?(?:i|b|u|sub|sup|em|strong|ki)\b[^>]*>|<sub2</sub>")
+_KBBI_POS_RE = re.compile(r"\[([^\[\]]+)\]")
+_KBBI_ORIGIN_RE = re.compile(r"<([^<>]+)>")
+_KBBI_DOMAIN_RE = re.compile(r"\{([^{}]+)\}")
+_KBBI_REGISTER_RE = re.compile(r"\((kl|cak|ark|ki|kas|hor)\)", re.IGNORECASE)
+_KBBI_LEADING_NUM_RE = re.compile(r"^\d+\.\s*")
+_KBBI_LEADING_BTB_RE = re.compile(
+    r"^\s*bentuk tidak baku:[^\n]*\n+(?=(?:\d+\.\s*)?[\[\{<])", re.IGNORECASE
+)
+_KBBI_LEADING_ROOT_RE = re.compile(r"^\s*([^\n\[\{<]+)\n+(?=(?:\d+\.\s*)?[\[\{<])")
+_KBBI_LEADING_MARKER_RE = re.compile(r"^(sing|kp|ukp|akr|ki)(?=\s|$)", re.IGNORECASE)
+
 
 def normalize_key(text: str) -> str:
     """Normalize a headword or phrase: NFC -> NFD strip Mn -> lowercase -> collapse spaces -> trim."""
@@ -166,6 +203,7 @@ def add_sense(
     antonyms: Iterable[str] | None = None,
     tags: Iterable[str] | None = None,
     headword_norm: str | None = None,
+    source: str = "",
 ) -> int | None:
     """Insert a deduplicated sense for (entry_id, target_lang, definition)."""
     def_clean = _clean_text(definition)
@@ -196,6 +234,7 @@ def add_sense(
     ).fetchone()[0]
 
     pos_clean = _clean_text(pos).lower() or None
+    source_clean = _clean_text(source)
     examples_list = _dedup_strings(examples)
     synonyms_list = _dedup_strings(synonyms)
     antonyms_list = _dedup_strings(antonyms)
@@ -205,8 +244,8 @@ def add_sense(
         """
         INSERT INTO senses (
             entry_id, sense_order, pos, target_lang, definition,
-            examples_json, synonyms_json, antonyms_json, tags_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            examples_json, synonyms_json, antonyms_json, tags_json, source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             entry_id,
@@ -218,6 +257,7 @@ def add_sense(
             json.dumps(synonyms_list, ensure_ascii=False) if synonyms_list else None,
             json.dumps(antonyms_list, ensure_ascii=False) if antonyms_list else None,
             json.dumps(tags_list, ensure_ascii=False) if tags_list else None,
+            source_clean,
         ),
     )
     return int(cur.lastrowid)
@@ -461,6 +501,7 @@ def ingest_idwiktionary(jsonl_iter: Iterable[str], conn: sqlite3.Connection) -> 
                 antonyms=ants,
                 tags=tags,
                 headword_norm=headword_norm,
+                source="idwiktionary",
             )
 
         for tr in _iter_translations(obj):
@@ -468,10 +509,14 @@ def ingest_idwiktionary(jsonl_iter: Iterable[str], conn: sqlite3.Connection) -> 
             if not tr_word:
                 continue
             if entry_lang == "id" and _is_en_translation(tr):
-                add_sense(conn, entry_id, pos, "en", tr_word, headword_norm=headword_norm)
+                add_sense(
+                    conn, entry_id, pos, "en", tr_word, headword_norm=headword_norm, source="idwiktionary"
+                )
                 add_phrase(conn, word, tr_word, "idwiktionary")
             elif entry_lang == "en" and _is_id_translation(tr):
-                add_sense(conn, entry_id, pos, "id", tr_word, headword_norm=headword_norm)
+                add_sense(
+                    conn, entry_id, pos, "id", tr_word, headword_norm=headword_norm, source="idwiktionary"
+                )
                 add_phrase(conn, tr_word, word, "idwiktionary")
 
         _ingest_kaikki_forms(conn, entry_id, headword_norm, obj)
@@ -592,6 +637,7 @@ def _add_sense_capped(
     antonyms: Iterable[str] | None = None,
     tags: Iterable[str] | None = None,
     headword_norm: str | None = None,
+    source: str = "",
     cap: int = ENWIKT_MAX_GLOSSES_PER_GROUP,
 ) -> int | None:
     pos_clean = (pos or "").strip().lower()
@@ -609,6 +655,7 @@ def _add_sense_capped(
         antonyms=antonyms,
         tags=tags,
         headword_norm=headword_norm,
+        source=source,
     )
     if sense_id is not None and conn.total_changes > before_changes:
         key = (entry_id, pos_clean, target_lang)
@@ -678,6 +725,7 @@ def ingest_enwiktionary_stream(
                     antonyms=(_extract_word_list(sense.get("antonyms")) + entry_ants)[:6],
                     tags=_extract_tags(sense, obj)[:5],
                     headword_norm=word_norm,
+                    source="enwiktionary",
                 )
                 if added_id is not None:
                     cand = _extract_clean_short_en_candidate(gloss, pos, core_en_set)
@@ -700,6 +748,7 @@ def ingest_enwiktionary_stream(
                                     "id",
                                     word,
                                     headword_norm=cand_norm,
+                                    source="enwiktionary",
                                 )
 
             for tr in _iter_translations(obj):
@@ -713,6 +762,7 @@ def ingest_enwiktionary_stream(
                         "en",
                         tr_word,
                         headword_norm=word_norm,
+                        source="enwiktionary",
                     )
                     add_phrase(conn, word, tr_word, "enwiktionary")
                     if _is_clean_reverse_term(tr_word):
@@ -727,6 +777,7 @@ def ingest_enwiktionary_stream(
                                 "id",
                                 word,
                                 headword_norm=tr_norm,
+                                source="enwiktionary",
                             )
 
             _ingest_kaikki_forms(
@@ -793,6 +844,7 @@ def ingest_enwiktionary_stream(
                 "id",
                 tr_word,
                 headword_norm=word_norm,
+                source="enwiktionary",
             )
             add_phrase(conn, tr_word, word, "enwiktionary")
             if _is_clean_reverse_term(tr_word):
@@ -807,6 +859,7 @@ def ingest_enwiktionary_stream(
                         "en",
                         word,
                         headword_norm=tr_norm,
+                        source="enwiktionary",
                     )
 
         for sense, gloss in real_senses:
@@ -824,6 +877,7 @@ def ingest_enwiktionary_stream(
                 antonyms=(_extract_word_list(sense.get("antonyms")) + entry_ants)[:6],
                 tags=_extract_tags(sense, obj)[:5],
                 headword_norm=word_norm,
+                source="enwiktionary",
             )
 
         for base_word, form_label in redirect_targets:
@@ -981,6 +1035,7 @@ def ingest_wordnet_30_and_bahasa(
                     examples=en_examples,
                     synonyms=siblings,
                     headword_norm=id_norm,
+                    source="wordnet_bahasa",
                 )
             if en_def:
                 add_sense(
@@ -992,6 +1047,7 @@ def ingest_wordnet_30_and_bahasa(
                     examples=en_examples,
                     synonyms=siblings,
                     headword_norm=id_norm,
+                    source="wordnet_bahasa",
                 )
             if id_def:
                 add_sense(
@@ -1002,6 +1058,7 @@ def ingest_wordnet_30_and_bahasa(
                     id_def,
                     synonyms=siblings,
                     headword_norm=id_norm,
+                    source="wordnet_bahasa",
                 )
 
         if en_info is not None and en_lemmas:
@@ -1022,6 +1079,7 @@ def ingest_wordnet_30_and_bahasa(
                         id_summary,
                         synonyms=en_siblings,
                         headword_norm=en_norm,
+                        source="wordnet_bahasa",
                     )
                 if id_def:
                     add_sense(
@@ -1032,6 +1090,7 @@ def ingest_wordnet_30_and_bahasa(
                         id_def,
                         synonyms=en_siblings,
                         headword_norm=en_norm,
+                        source="wordnet_bahasa",
                     )
                 if en_def:
                     add_sense(
@@ -1043,6 +1102,7 @@ def ingest_wordnet_30_and_bahasa(
                         examples=en_examples,
                         synonyms=en_siblings,
                         headword_norm=en_norm,
+                        source="wordnet_en_30",
                     )
 
             primary_en = en_lemmas[0]
@@ -1103,6 +1163,174 @@ def ingest_wordlists_and_roots(
         )
 
 
+def parse_kbbi_v6_makna(
+    makna_list: list[str], contoh_list: list[str], kata: str
+) -> list[dict]:
+    """Parse KBBI v6 makna strings and contoh list into structured sense dicts."""
+    kata_clean = _clean_text(kata)
+    kata_norm = normalize_key(kata_clean)
+
+    cleaned_examples: list[str] = []
+    for ex in contoh_list or []:
+        ex_str = str(ex)
+        if kata_clean:
+            ex_str = ex_str.replace("--", kata_clean).replace("~", kata_clean)
+        ex_clean = _clean_text(ex_str)
+        if ex_clean:
+            cleaned_examples.append(ex_clean)
+    cleaned_examples = _dedup_strings(cleaned_examples)
+
+    parsed: list[dict] = []
+    for raw_makna in makna_list or []:
+        if not isinstance(raw_makna, str) or not raw_makna.strip():
+            continue
+
+        text = _KBBI_LEADING_BTB_RE.sub("", raw_makna)
+        root_match = _KBBI_LEADING_ROOT_RE.match(text)
+        if root_match is not None:
+            first_line = root_match.group(1).strip()
+            if (
+                first_line.lower() not in KBBI_LEADING_MARKER_MAP
+                and not _KBBI_LEADING_NUM_RE.match(first_line)
+                and not re.search(r"[.;:]", first_line)
+            ):
+                text = text[root_match.end():]
+
+        for raw_chunk in re.split(r"\n\n+", text):
+            chunk = raw_chunk.strip()
+            if not chunk:
+                continue
+
+            chunk = _KBBI_LEADING_NUM_RE.sub("", chunk).strip()
+            chunk = _KBBI_HTML_RE.sub("", chunk)
+
+            pos_label: str | None = None
+            for tok in _KBBI_POS_RE.findall(chunk):
+                mapped_pos = KBBI_POS_MAP.get(tok.strip().lower())
+                if mapped_pos and pos_label is None:
+                    pos_label = mapped_pos
+            chunk = _KBBI_POS_RE.sub(" ", chunk)
+
+            tags: list[str] = []
+            for tok in _KBBI_ORIGIN_RE.findall(chunk):
+                cleaned_tok = _clean_text(tok)
+                if cleaned_tok:
+                    tags.append(cleaned_tok)
+            chunk = _KBBI_ORIGIN_RE.sub(" ", chunk)
+
+            for tok in _KBBI_DOMAIN_RE.findall(chunk):
+                cleaned_tok = _clean_text(tok)
+                if cleaned_tok:
+                    tags.append(cleaned_tok)
+            chunk = _KBBI_DOMAIN_RE.sub(" ", chunk)
+
+            for tok in _KBBI_REGISTER_RE.findall(chunk):
+                mapped_reg = KBBI_REGISTER_MAP.get(tok.strip().lower())
+                if mapped_reg:
+                    tags.append(mapped_reg)
+            chunk = _KBBI_REGISTER_RE.sub(" ", chunk)
+
+            chunk = _clean_text(chunk)
+            while True:
+                m_lead = _KBBI_LEADING_MARKER_RE.match(chunk)
+                if not m_lead:
+                    break
+                mapped_lead = KBBI_LEADING_MARKER_MAP[m_lead.group(1).lower()]
+                tags.append(mapped_lead)
+                chunk = _clean_text(chunk[m_lead.end():])
+
+            definition = chunk.strip(" :;,").strip()
+            if (
+                not definition
+                or len(definition) < 2
+                or not any(ch.isalpha() for ch in definition)
+                or (kata_norm and normalize_key(definition) == kata_norm)
+            ):
+                continue
+
+            parsed.append(
+                {
+                    "pos": pos_label,
+                    "definition": definition,
+                    "tags": _dedup_strings(tags),
+                    "examples": [],
+                }
+            )
+
+    for idx, sense in enumerate(parsed):
+        sense["examples"] = cleaned_examples[idx * 2 : (idx + 1) * 2]
+
+    return parsed
+
+
+def ingest_kbbi_v6(json_path_or_iter: Path | str | Iterable[dict], conn: sqlite3.Connection) -> None:
+    """Ingest Definisi/kbbi v6 JSON records into entries, senses, forms, and spell_lexicon."""
+    if isinstance(json_path_or_iter, (str, Path)):
+        with open(json_path_or_iter, "rt", encoding="utf-8", errors="replace") as fh:
+            records = json.load(fh)
+    else:
+        records = json_path_or_iter
+
+    ingested = 0
+    for obj in records:
+        if not isinstance(obj, dict):
+            continue
+        kata = _clean_text(obj.get("kata"))
+        kata_norm = normalize_key(kata)
+        if not kata or not kata_norm:
+            continue
+
+        parsed_senses = parse_kbbi_v6_makna(
+            obj.get("makna") or [],
+            obj.get("contoh") or [],
+            kata,
+        )
+        if not parsed_senses:
+            continue
+
+        ipa = _clean_text(obj.get("pelafalan")) or None
+        etymology = _clean_text(obj.get("etimologi")) or None
+        entry_id = upsert_entry(conn, kata, "id", ipa, etymology, "kbbi_v6")
+
+        for sense_info in parsed_senses:
+            add_sense(
+                conn,
+                entry_id,
+                sense_info["pos"],
+                "id",
+                sense_info["definition"],
+                examples=sense_info["examples"],
+                tags=sense_info["tags"],
+                headword_norm=kata_norm,
+                source="kbbi_v6",
+            )
+
+        for form_key in ("turunan", "varian"):
+            for raw_form in obj.get(form_key) or []:
+                form_val = _clean_text(str(raw_form))
+                form_norm = normalize_key(form_val)
+                if not form_norm or form_norm == kata_norm:
+                    continue
+                add_form(conn, entry_id, form_val, form_key)
+
+        if not kata_norm.startswith("-") and not kata_norm.endswith("-"):
+            conn.execute(
+                "INSERT OR IGNORE INTO spell_lexicon (word_norm, lang, is_root) VALUES (?, 'id', 0)",
+                (kata_norm,),
+            )
+        for raw_gk in obj.get("gabungan_kata") or []:
+            gk_norm = normalize_key(_clean_text(str(raw_gk)))
+            if gk_norm and not gk_norm.startswith("-") and not gk_norm.endswith("-"):
+                conn.execute(
+                    "INSERT OR IGNORE INTO spell_lexicon (word_norm, lang, is_root) VALUES (?, 'id', 0)",
+                    (gk_norm,),
+                )
+
+        ingested += 1
+        if ingested % 25000 == 0:
+            conn.commit()
+
+
 def compute_counts(conn: sqlite3.Connection) -> dict[str, int]:
     entries_en = conn.execute("SELECT COUNT(*) FROM entries WHERE lang = 'en'").fetchone()[0]
     entries_id = conn.execute("SELECT COUNT(*) FROM entries WHERE lang = 'id'").fetchone()[0]
@@ -1116,6 +1344,9 @@ def compute_counts(conn: sqlite3.Connection) -> dict[str, int]:
         JOIN entries e ON e.id = s.entry_id
         WHERE e.lang = 'id' AND s.target_lang = 'id'
         """
+    ).fetchone()[0]
+    senses_kbbi_v6 = conn.execute(
+        "SELECT COUNT(*) FROM senses WHERE source = 'kbbi_v6'"
     ).fetchone()[0]
     forms_count = conn.execute("SELECT COUNT(*) FROM forms").fetchone()[0]
     phrases_count = conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0]
@@ -1132,6 +1363,7 @@ def compute_counts(conn: sqlite3.Connection) -> dict[str, int]:
         "senses_en": int(senses_en),
         "senses_id": int(senses_id),
         "senses_id_mono": int(senses_id_mono),
+        "senses_kbbi_v6": int(senses_kbbi_v6),
         "forms": int(forms_count),
         "phrases": int(phrases_count),
         "spell_lexicon": int(spell_count),
@@ -1218,6 +1450,7 @@ def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
                         antonyms=antonyms,
                         tags=tags,
                         headword_norm=headword_norm,
+                        source="dictiden_modern",
                     )
                 if id_gloss:
                     add_sense(
@@ -1229,6 +1462,7 @@ def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
                         examples=examples,
                         tags=tags,
                         headword_norm=headword_norm,
+                        source="dictiden_modern",
                     )
 
 
@@ -1340,7 +1574,8 @@ def _resolve_source_files(
                 file_paths.append(target)
             resolved[src_id] = file_paths
         else:
-            target = base_dir / src["local_path"]
+            local_rel = src.get("local_path") or src["filename"]
+            target = base_dir / local_rel
             if fixtures_dir is None:
                 _download_with_resume(src["url"], target)
             resolved[src_id] = target
@@ -1393,7 +1628,10 @@ def run_build(args: argparse.Namespace) -> int:
     sync_path = Path(args.sync_resource) if args.sync_resource else None
     fixtures_dir = Path(args.fixtures_dir) if args.fixtures_dir else None
 
+    no_kbbi = bool(getattr(args, "no_kbbi", False))
     sources = _load_sources(DEFAULT_SOURCES_PATH, profile)
+    if no_kbbi:
+        sources = [src for src in sources if src.get("id") != "kbbi_v6"]
     resolved_files = _resolve_source_files(sources, raw_dir, fixtures_dir)
 
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -1430,7 +1668,14 @@ def run_build(args: argparse.Namespace) -> int:
         )
         conn.commit()
 
-        # 2. idwiktionary
+        # 2. KBBI v6 (runs FIRST so KBBI VI senses take lowest sense_order for target_lang='id')
+        if not no_kbbi and "kbbi_v6" in resolved_files:
+            kbbi_path = Path(resolved_files["kbbi_v6"])
+            if kbbi_path.is_file():
+                ingest_kbbi_v6(kbbi_path, conn)
+                conn.commit()
+
+        # 3. idwiktionary
         if "idwiktionary" in resolved_files:
             ingest_idwiktionary(_open_text_auto(resolved_files["idwiktionary"]), conn)
             conn.commit()
@@ -1555,6 +1800,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--packs-dir",
         default=str(WORKSPACE_ROOT / "community-packs"),
         help="Directory containing curated community *.jsonl vocabulary packs.",
+    )
+    parser.add_argument(
+        "--no-kbbi",
+        action="store_true",
+        default=False,
+        help="Exclude KBBI v6 reference corpus for an OSI/CC-BY-SA-only build.",
     )
     return parser
 

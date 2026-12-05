@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS senses (
     examples_json TEXT,
     synonyms_json TEXT,
     antonyms_json TEXT,
-    tags_json TEXT
+    tags_json TEXT,
+    source TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS forms (
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS meta (
 
 CREATE INDEX IF NOT EXISTS idx_entries_norm_lang ON entries(headword_norm, lang);
 CREATE INDEX IF NOT EXISTS idx_senses_entry ON senses(entry_id);
+CREATE INDEX IF NOT EXISTS idx_senses_entry_target_source ON senses(entry_id, target_lang, source);
 CREATE INDEX IF NOT EXISTS idx_forms_norm ON forms(form_norm);
 CREATE INDEX IF NOT EXISTS idx_forms_entry ON forms(entry_id);
 CREATE INDEX IF NOT EXISTS idx_phrases_norm_id ON phrases(norm_id);

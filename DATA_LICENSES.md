@@ -32,6 +32,11 @@
    - **License:** CC0-1.0 (Public Domain Dedication)
    - **Usage:** Supplementary English word coverage and cross-checks.
 
-## Excluded Proprietary Sources
+6. **KBBI Edisi VI (`Definisi/kbbi`)**
+   - **Authors/Maintainers:** Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI; structured dataset (`kbbi_v6_data.json`, KBBI Edisi VI 6.1.0) via `Definisi/kbbi`
+   - **License:** KBBI VI Reference Corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`)
+   - **Usage:** Integrated Indonesian reference corpus for authoritative monolingual KBBI VI definitions, POS labels, registers, examples, and derived/variant forms.
 
-- Proprietary dictionary files and **Badan Bahasa KBBI** datasets are **NOT** bundled, distributed, or redistributed with DictIDEN, ensuring `dictiden-core.db` remains 100% open-source under CC-BY-SA 4.0.
+## Optional OSI / CC-BY-SA-Only Build
+
+- Passing `--no-kbbi` to `pipeline/build_dataset.py` excludes `kbbi_v6` and builds `dictiden-core.db` strictly from OSI / CC-BY-SA / CC0 upstream datasets.

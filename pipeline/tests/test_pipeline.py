@@ -691,6 +691,197 @@ class TestPipeline(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_kbbi_v6_parser_extracts_pos_tags_examples_and_skips_tag_only(self) -> None:
+        # 1. cinta: 4 numbered senses + (kl) register + trailing punctuation cleanup
+        cinta_senses = build_dataset.parse_kbbi_v6_makna(
+            [
+                "1. [a]  suka sekali; sayang benar: ; \n\n"
+                "2. [a]  kasih sekali; terpikat (antara laki-laki dan perempuan): \n\n"
+                "3. [a]  ingin sekali; berharap sekali; rindu: \n\n"
+                "4. [a]  (kl)  susah hati (khawatir); risau:"
+            ],
+            [
+                "orang tuaku -- kepada kami semua",
+                "-- kepada sesama makhluk",
+                "dia memanjakan perempuan itu karena sangat -- kpdnya",
+            ],
+            "cinta",
+        )
+        self.assertEqual(len(cinta_senses), 4)
+        self.assertEqual(cinta_senses[0]["pos"], "adjective")
+        self.assertEqual(cinta_senses[0]["definition"], "suka sekali; sayang benar")
+        self.assertEqual(
+            cinta_senses[0]["examples"],
+            [
+                "orang tuaku cinta kepada kami semua",
+                "cinta kepada sesama makhluk",
+            ],
+        )
+        self.assertIn("klasik", cinta_senses[3]["tags"])
+        self.assertEqual(cinta_senses[3]["definition"], "susah hati (khawatir); risau")
+
+        # 2. tifosi: [n] <It> {Olr}
+        tifosi_senses = build_dataset.parse_kbbi_v6_makna(
+            ["[n]  <It>  {Olr}  sebutan untuk pendukung fanatik klub olahraga"],
+            [],
+            "tifosi",
+        )
+        self.assertEqual(len(tifosi_senses), 1)
+        self.assertEqual(tifosi_senses[0]["pos"], "noun")
+        self.assertIn("It", tifosi_senses[0]["tags"])
+        self.assertIn("Olr", tifosi_senses[0]["tags"])
+        self.assertEqual(
+            tifosi_senses[0]["definition"],
+            "sebutan untuk pendukung fanatik klub olahraga",
+        )
+
+        # 3. a fortiori: ukp <Lt> + -- example replacement
+        af_senses = build_dataset.parse_kbbi_v6_makna(
+            ["ukp \n<Lt>  lebih-lebih lagi:"],
+            [
+                "ia berpendapat, --, bahwa konsep hierarki peraturan perundang-undangan hanya menjelaskan segi formal justifikasi"
+            ],
+            "a fortiori",
+        )
+        self.assertEqual(len(af_senses), 1)
+        self.assertIn("ungkapan", af_senses[0]["tags"])
+        self.assertIn("Lt", af_senses[0]["tags"])
+        self.assertEqual(af_senses[0]["definition"], "lebih-lebih lagi")
+        self.assertEqual(
+            af_senses[0]["examples"],
+            [
+                "ia berpendapat, a fortiori, bahwa konsep hierarki peraturan perundang-undangan hanya menjelaskan segi formal justifikasi"
+            ],
+        )
+
+        # 4. broken tag-only record "a": must yield 0 senses
+        a_senses = build_dataset.parse_kbbi_v6_makna(
+            ["[n] [n] a[n] [n] {Mus} [n] [n] [n]"],
+            [],
+            "a",
+        )
+        self.assertEqual(a_senses, [])
+
+    def test_kbbi_v6_senses_prioritized_and_tagged_source(self) -> None:
+        fixtures_dir = self.case_dir / "fixtures"
+        work_dir = self.case_dir / "staging"
+        out_db = self.case_dir / "outputs" / "dictiden-core.db"
+        out_manifest = self.case_dir / "outputs" / "manifest.json"
+        sync_db = self.case_dir / "resources" / "dictiden-core.db"
+
+        fixtures_dir.mkdir(parents=True, exist_ok=True)
+        (fixtures_dir / "en-wordnet-3_0").mkdir(parents=True, exist_ok=True)
+
+        kbbi_records = [
+            {
+                "kata": "cinta",
+                "lema": ["cin.ta"],
+                "makna": [
+                    "1. [a]  suka sekali; sayang benar:\n\n2. [a]  (kl)  susah hati (khawatir); risau:"
+                ],
+                "contoh": ["orang tuaku -- kepada kami semua"],
+                "turunan": ["mencintai", "tercinta"],
+                "varian": ["tjinta"],
+                "gabungan_kata": ["cinta sejati"],
+            },
+            {
+                "kata": "a",
+                "lema": ["a"],
+                "makna": ["[n] [n] a[n] [n] {Mus} [n] [n] [n]"],
+                "varian": ["a"],
+            },
+        ]
+        (fixtures_dir / "kbbi_v6_data.json").write_text(
+            json.dumps(kbbi_records, ensure_ascii=False), encoding="utf-8"
+        )
+
+        with gzip.open(fixtures_dir / "id-extract.jsonl.gz", "wt", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "word": "cinta",
+                        "lang_code": "id",
+                        "pos": "noun",
+                        "senses": [{"glosses": ["perasaan kasih sayang (wiktionary)"]}],
+                        "translations": [{"lang_code": "en", "word": "love"}],
+                    }
+                )
+                + "\n"
+            )
+
+        (fixtures_dir / "wn-msa-all.tab").write_text("", encoding="utf-8")
+        (fixtures_dir / "wn-ind-def.tab").write_text("", encoding="utf-8")
+        for empty_name in ("data.noun", "data.verb", "data.adj", "data.adv"):
+            (fixtures_dir / "en-wordnet-3_0" / empty_name).write_text("", encoding="utf-8")
+        (fixtures_dir / "kata-dasar.txt").write_text("cinta\n", encoding="utf-8")
+        (fixtures_dir / "wordlist.txt").write_text("cinta\n", encoding="utf-8")
+        (fixtures_dir / "words.txt").write_text("love\n", encoding="utf-8")
+
+        exit_code = build_dataset.main(
+            [
+                "--profile",
+                "fast",
+                "--fixtures-dir",
+                str(fixtures_dir),
+                "--work-dir",
+                str(work_dir),
+                "--out",
+                str(out_db),
+                "--manifest",
+                str(out_manifest),
+                "--sync-resource",
+                str(sync_db),
+                "--packs-dir",
+                str(self.case_dir / "no-packs"),
+            ]
+        )
+        self.assertEqual(exit_code, 0)
+
+        manifest = json.loads(out_manifest.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["counts"]["senses_kbbi_v6"], 2)
+
+        conn = sqlite3.connect(out_db)
+        try:
+            cinta_senses = conn.execute(
+                """
+                SELECT s.sense_order, s.target_lang, s.source, s.definition
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.headword_norm = 'cinta' AND e.lang = 'id'
+                ORDER BY s.sense_order ASC
+                """
+            ).fetchall()
+            self.assertGreaterEqual(len(cinta_senses), 3)
+            self.assertEqual(cinta_senses[0][2], "kbbi_v6")
+            self.assertEqual(cinta_senses[1][2], "kbbi_v6")
+            # idwiktionary ID sense must come after KBBI VI senses
+            wikt_id = [r for r in cinta_senses if r[1] == "id" and r[2] == "idwiktionary"]
+            self.assertEqual(len(wikt_id), 1)
+            self.assertGreater(wikt_id[0][0], cinta_senses[1][0])
+
+            # turunan & varian registered in forms
+            form_rows = dict(
+                conn.execute(
+                    """
+                    SELECT f.form_norm, f.form_label
+                    FROM forms f
+                    JOIN entries e ON e.id = f.entry_id
+                    WHERE e.headword_norm = 'cinta' AND e.lang = 'id'
+                    """
+                ).fetchall()
+            )
+            self.assertEqual(form_rows.get("mencintai"), "turunan")
+            self.assertEqual(form_rows.get("tercinta"), "turunan")
+            self.assertEqual(form_rows.get("tjinta"), "varian")
+
+            # Broken tag-only entry "a" should not exist
+            a_entry = conn.execute(
+                "SELECT id FROM entries WHERE headword_norm = 'a' AND lang = 'id'"
+            ).fetchone()
+            self.assertIsNone(a_entry)
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()
