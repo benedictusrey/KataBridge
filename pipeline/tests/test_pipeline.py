@@ -228,8 +228,328 @@ class TestPipeline(unittest.TestCase):
             ).fetchall()
             self.assertIn("id", {s[0] for s in en_senses})
             self.assertTrue(any("mampu" in s[1] for s in en_senses if s[0] == "id"))
+            self.assertTrue(all("—" not in s[1] for s in mampu_senses))
+            self.assertTrue(all("—" not in s[1] for s in en_senses))
         finally:
             conn.close()
+
+    def test_skips_self_referential_senses(self) -> None:
+        conn = self._new_db()
+        try:
+            anzio_id = build_dataset.upsert_entry(conn, "Anzio", "en", None, None, "test")
+            res_self = build_dataset.add_sense(conn, anzio_id, "noun", "id", "Anzio")
+            res_diacritic = build_dataset.add_sense(conn, anzio_id, "noun", "id", "Anzió")
+            res_real = build_dataset.add_sense(
+                conn, anzio_id, "noun", "en", "Anzio (port city in Italy)"
+            )
+            self.assertIsNone(res_self)
+            self.assertIsNone(res_diacritic)
+            self.assertIsNotNone(res_real)
+
+            wn_en_noun = [
+                "08800000 00 n 01 aorta 0 000 | the large trunk artery\n",
+            ]
+            wn_msa = ["08800000-n\tI\tY\taorta\n"]
+            wn_ind_def = ["08800000-n\tind:def\tpembuluh nadi utama\n"]
+            build_dataset.ingest_wordnet_30_and_bahasa(
+                wn_msa, wn_ind_def, [wn_en_noun], conn
+            )
+
+            aorta_en_senses = conn.execute(
+                """
+                SELECT s.target_lang, s.definition
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.headword_norm = 'aorta' AND e.lang = 'en'
+                """
+            ).fetchall()
+            self.assertFalse(
+                any(build_dataset.normalize_key(d) == "aorta" for _, d in aorta_en_senses)
+            )
+            self.assertTrue(
+                any("pembuluh nadi utama" in d for tl, d in aorta_en_senses if tl == "id")
+            )
+        finally:
+            conn.close()
+
+    def test_enwiktionary_keeps_everyday_and_slang_not_in_outparse_and_links_form_of(self) -> None:
+        conn = self._new_db()
+        try:
+            enwikt_lines = [
+                json.dumps(
+                    {
+                        "word": "went",
+                        "lang_code": "en",
+                        "pos": "verb",
+                        "senses": [
+                            {
+                                "glosses": ["simple past of go"],
+                                "form_of": [{"word": "go"}],
+                                "tags": ["form-of", "past"],
+                            }
+                        ],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "go",
+                        "lang_code": "en",
+                        "pos": "verb",
+                        "senses": [{"glosses": ["to move from one place to another"]}],
+                        "translations": [{"lang_code": "id", "word": "pergi"}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "anytime",
+                        "lang_code": "en",
+                        "pos": "adv",
+                        "senses": [{"glosses": ["at any time"]}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "hello",
+                        "lang_code": "en",
+                        "pos": "intj",
+                        "senses": [{"glosses": ["a greeting"]}],
+                        "translations": [{"lang_code": "id", "word": "halo"}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "because",
+                        "lang_code": "en",
+                        "pos": "conj",
+                        "senses": [{"glosses": ["for the reason that"]}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "doomscroll",
+                        "lang_code": "en",
+                        "pos": "verb",
+                        "senses": [
+                            {
+                                "glosses": [f"meaning {i}"],
+                                "examples": [
+                                    {"text": f"ex {i}a"},
+                                    {"text": f"ex {i}b"},
+                                    {"text": f"ex {i}c"},
+                                ],
+                            }
+                            for i in range(10)
+                        ],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "Zaphod",
+                        "lang_code": "en",
+                        "pos": "name",
+                        "senses": [{"glosses": ["A fictional name"]}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "#",
+                        "lang_code": "en",
+                        "pos": "symbol",
+                        "senses": [{"glosses": ["number sign"]}],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "word": "gabut",
+                        "lang_code": "id",
+                        "pos": "adj",
+                        "senses": [{"glosses": ["bored"]}],
+                    }
+                ),
+            ]
+            # Empty core_en_set: everyday + slang EN words must still be retained!
+            build_dataset.ingest_enwiktionary_stream(enwikt_lines, set(), conn)
+
+            en_words = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT headword_norm FROM entries WHERE lang = 'en'"
+                ).fetchall()
+            }
+            for expected in ("anytime", "hello", "because", "doomscroll", "go"):
+                self.assertIn(expected, en_words)
+            self.assertNotIn("went", en_words)
+            self.assertNotIn("zaphod", en_words)
+            self.assertNotIn("#", en_words)
+
+            # went -> go form link
+            form_rows = conn.execute(
+                """
+                SELECT e.headword_norm, f.form_label
+                FROM forms f
+                JOIN entries e ON e.id = f.entry_id
+                WHERE f.form_norm = 'went'
+                """
+            ).fetchall()
+            self.assertTrue(any(hw == "go" for hw, _ in form_rows))
+
+            # Gloss cap (<= 8) & example cap (<= 2)
+            doom_senses = conn.execute(
+                """
+                SELECT s.definition, s.examples_json
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.headword_norm = 'doomscroll' AND e.lang = 'en' AND s.target_lang = 'en'
+                """
+            ).fetchall()
+            self.assertEqual(len(doom_senses), 8)
+            for _, ex_json in doom_senses:
+                self.assertLessEqual(len(json.loads(ex_json)), 2)
+
+            # Reverse-enriched Indonesian translation 'halo' -> 'hello'
+            halo_en = conn.execute(
+                """
+                SELECT s.definition
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.headword_norm = 'halo' AND e.lang = 'id' AND s.target_lang = 'en'
+                """
+            ).fetchall()
+            self.assertTrue(any(d == "hello" for (d,) in halo_en))
+
+            # Reverse-enriched short clean EN gloss 'bored' -> 'gabut'
+            bored_id = conn.execute(
+                """
+                SELECT s.definition
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.headword_norm = 'bored' AND e.lang = 'en' AND s.target_lang = 'id'
+                """
+            ).fetchall()
+            self.assertTrue(any(d == "gabut" for (d,) in bored_id))
+        finally:
+            conn.close()
+
+    def test_ingests_community_packs_jsonl(self) -> None:
+        packs_dir = WORKSPACE_ROOT / "community-packs"
+        pack_file = packs_dir / "modern-id-en-slang.jsonl"
+        self.assertTrue(pack_file.is_file(), "community-packs/modern-id-en-slang.jsonl must exist")
+        non_empty_lines = [
+            ln for ln in pack_file.read_text(encoding="utf-8").splitlines() if ln.strip()
+        ]
+        self.assertGreaterEqual(len(non_empty_lines), 140)
+
+        conn = self._new_db()
+        try:
+            build_dataset.ingest_community_packs(packs_dir, conn)
+            for word, lang in (
+                ("daring", "id"),
+                ("gabut", "id"),
+                ("baper", "id"),
+                ("nggak", "id"),
+                ("gue", "id"),
+                ("doomscroll", "en"),
+                ("deepfake", "en"),
+                ("anytime", "en"),
+                ("burnout", "en"),
+            ):
+                row = conn.execute(
+                    "SELECT id FROM entries WHERE headword_norm = ? AND lang = ?",
+                    (word, lang),
+                ).fetchone()
+                self.assertIsNotNone(row, f"Missing {word!r} ({lang}) from community pack")
+                senses = conn.execute(
+                    "SELECT target_lang FROM senses WHERE entry_id = ?", (row[0],)
+                ).fetchall()
+                target_langs = {s[0] for s in senses}
+                if lang == "id":
+                    self.assertEqual(target_langs, {"en", "id"}, f"{word} missing EN or ID sense")
+                else:
+                    self.assertIn("id", target_langs, f"{word} missing ID sense")
+        finally:
+            conn.close()
+
+    def test_download_with_resume_416_handling(self) -> None:
+        from email.message import Message
+        from io import BytesIO
+        from unittest import mock
+        import urllib.error
+
+        dest_ok = self.case_dir / "ok.txt"
+        part_ok = self.case_dir / "ok.txt.part"
+        part_ok.write_bytes(b"12345")
+        hdr_ok = Message()
+        hdr_ok["Content-Range"] = "bytes */5"
+        err_ok = urllib.error.HTTPError("http://example/ok", 416, "Range Not Satisfiable", hdr_ok, None)
+        with mock.patch("urllib.request.urlopen", side_effect=err_ok):
+            build_dataset._download_with_resume("http://example/ok", dest_ok)
+        self.assertEqual(dest_ok.read_bytes(), b"12345")
+
+        dest_bad = self.case_dir / "bad.txt"
+        part_bad = self.case_dir / "bad.txt.part"
+        part_bad.write_bytes(b"123456789012345")
+        hdr_bad = Message()
+        hdr_bad["Content-Range"] = "bytes */7"
+        err_bad = urllib.error.HTTPError("http://example/bad", 416, "Range Not Satisfiable", hdr_bad, None)
+
+        class _FakeResp:
+            status = 200
+
+            def __init__(self, payload: bytes) -> None:
+                self._bio = BytesIO(payload)
+
+            def read(self, n: int = -1) -> bytes:
+                return self._bio.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch(
+            "urllib.request.urlopen", side_effect=[err_bad, _FakeResp(b"fresh77")]
+        ):
+            build_dataset._download_with_resume("http://example/bad", dest_bad)
+        self.assertEqual(dest_bad.read_bytes(), b"fresh77")
+
+    def test_download_with_resume_retries_truncated_stream(self) -> None:
+        from email.message import Message
+        from io import BytesIO
+        from unittest import mock
+
+        dest = self.case_dir / "big.bin"
+
+        class _FakeResp:
+            def __init__(self, status: int, payload: bytes, headers: Message) -> None:
+                self.status = status
+                self._bio = BytesIO(payload)
+                self.headers = headers
+
+            def read(self, n: int = -1) -> bytes:
+                return self._bio.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        h1 = Message()
+        h1["Content-Length"] = "10"
+        h2 = Message()
+        h2["Content-Range"] = "bytes 4-9/10"
+
+        with mock.patch(
+            "urllib.request.urlopen",
+            side_effect=[
+                _FakeResp(200, b"abcd", h1),
+                _FakeResp(206, b"efghij", h2),
+            ],
+        ):
+            build_dataset._download_with_resume("http://example/big", dest)
+        self.assertEqual(dest.read_bytes(), b"abcdefghij")
+
 
     def test_sastrawi_roots_marked_is_root_1(self) -> None:
         conn = self._new_db()

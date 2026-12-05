@@ -7,6 +7,7 @@ import argparse
 from datetime import datetime, timezone
 import gzip
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import time
 from typing import Iterable, Iterator
 import unicodedata
 import urllib.error
@@ -52,6 +54,28 @@ MODERN_TAGS_TOPICS = {
 
 _WN_QUOTE_RE = re.compile(r'"([^"]+)"')
 _WN_ADJ_MARKER_RE = re.compile(r"\((?:a|p|ip)\)$")
+_CONTENT_RANGE_TOTAL_RE = re.compile(r"bytes\s+(?:\*|\d+-\d+)/(\d+)", re.IGNORECASE)
+_CLEAN_EN_GLOSS_RE = re.compile(r"^[A-Za-z][A-Za-z -]*$")
+
+ENWIKT_SKIP_POS = {"character", "symbol", "punct"}
+ENWIKT_MAX_GLOSSES_PER_GROUP = 8
+ENWIKT_MAX_EXAMPLES_PER_SENSE = 2
+_FORM_OF_PREFIXES = (
+    "plural of ",
+    "simple past of ",
+    "past participle of ",
+    "present participle of ",
+    "third-person singular simple present indicative of ",
+    "comparative of ",
+    "superlative of ",
+    "alternative spelling of ",
+    "alternative form of ",
+    "misspelling of ",
+    "eye dialect of ",
+    "obsolete spelling of ",
+    "archaic spelling of ",
+)
+_STOP_GLOSS_PREFIXES = {"a", "an", "the", "of", "in", "on", "by", "for", "with"}
 
 
 def normalize_key(text: str) -> str:
@@ -141,10 +165,22 @@ def add_sense(
     synonyms: Iterable[str] | None = None,
     antonyms: Iterable[str] | None = None,
     tags: Iterable[str] | None = None,
+    headword_norm: str | None = None,
 ) -> int | None:
     """Insert a deduplicated sense for (entry_id, target_lang, definition)."""
     def_clean = _clean_text(definition)
     if not def_clean:
+        return None
+
+    hw_norm = headword_norm
+    if hw_norm is None:
+        hw_row = conn.execute(
+            "SELECT headword_norm FROM entries WHERE id = ? LIMIT 1",
+            (entry_id,),
+        ).fetchone()
+        hw_norm = hw_row[0] if hw_row is not None else ""
+
+    if hw_norm and normalize_key(def_clean) == hw_norm:
         return None
 
     existing = conn.execute(
@@ -252,20 +288,29 @@ def _extract_ipa(obj: dict) -> str | None:
     return None
 
 
-def _extract_examples(sense: dict) -> list[str]:
+def _extract_examples(
+    sense: dict,
+    *,
+    skip_quotations: bool = False,
+    max_len: int | None = None,
+) -> list[str]:
     out: list[str] = []
     for ex in sense.get("examples") or []:
         if isinstance(ex, str):
             cleaned = _clean_text(ex)
-            if cleaned:
-                out.append(cleaned)
         elif isinstance(ex, dict):
+            if skip_quotations and _clean_text(ex.get("type")).lower() == "quotation":
+                continue
             text = _clean_text(ex.get("text"))
             tr = _clean_text(ex.get("translation") or ex.get("english"))
             if text and tr:
-                out.append(f"{text} — {tr}")
-            elif text:
-                out.append(text)
+                cleaned = f"{text} — {tr}"
+            else:
+                cleaned = text
+        else:
+            cleaned = ""
+        if cleaned and (max_len is None or len(cleaned) <= max_len):
+            out.append(cleaned)
     return out
 
 
@@ -295,7 +340,15 @@ def _extract_tags(sense: dict, entry_obj: dict | None = None) -> list[str]:
     return _dedup_strings(tags)
 
 
-def _ingest_kaikki_forms(conn: sqlite3.Connection, entry_id: int, headword_norm: str, obj: dict) -> None:
+def _ingest_kaikki_forms(
+    conn: sqlite3.Connection,
+    entry_id: int,
+    headword_norm: str,
+    obj: dict,
+    *,
+    skip_multiword_for_single: bool = False,
+) -> None:
+    single_word = " " not in headword_norm
     for form_item in obj.get("forms") or []:
         if isinstance(form_item, dict):
             form_val = _clean_text(form_item.get("form"))
@@ -303,14 +356,21 @@ def _ingest_kaikki_forms(conn: sqlite3.Connection, entry_id: int, headword_norm:
             # Skip Kaikki structural/table headers or self-references
             if not form_val or "table-tags" in tags or "inflection-template" in tags:
                 continue
-            if normalize_key(form_val) == headword_norm:
+            form_norm = normalize_key(form_val)
+            if not form_norm or form_norm == headword_norm:
+                continue
+            if skip_multiword_for_single and single_word and " " in form_norm:
                 continue
             label = ", ".join(tags) if tags else None
             add_form(conn, entry_id, form_val, label)
         elif isinstance(form_item, str):
             form_val = _clean_text(form_item)
-            if form_val and normalize_key(form_val) != headword_norm:
-                add_form(conn, entry_id, form_val, None)
+            form_norm = normalize_key(form_val)
+            if not form_norm or form_norm == headword_norm:
+                continue
+            if skip_multiword_for_single and single_word and " " in form_norm:
+                continue
+            add_form(conn, entry_id, form_val, None)
 
 
 def _iter_translations(obj: dict) -> Iterator[dict]:
@@ -400,6 +460,7 @@ def ingest_idwiktionary(jsonl_iter: Iterable[str], conn: sqlite3.Connection) -> 
                 synonyms=syns,
                 antonyms=ants,
                 tags=tags,
+                headword_norm=headword_norm,
             )
 
         for tr in _iter_translations(obj):
@@ -407,10 +468,10 @@ def ingest_idwiktionary(jsonl_iter: Iterable[str], conn: sqlite3.Connection) -> 
             if not tr_word:
                 continue
             if entry_lang == "id" and _is_en_translation(tr):
-                add_sense(conn, entry_id, pos, "en", tr_word)
+                add_sense(conn, entry_id, pos, "en", tr_word, headword_norm=headword_norm)
                 add_phrase(conn, word, tr_word, "idwiktionary")
             elif entry_lang == "en" and _is_id_translation(tr):
-                add_sense(conn, entry_id, pos, "id", tr_word)
+                add_sense(conn, entry_id, pos, "id", tr_word, headword_norm=headword_norm)
                 add_phrase(conn, tr_word, word, "idwiktionary")
 
         _ingest_kaikki_forms(conn, entry_id, headword_norm, obj)
@@ -431,12 +492,140 @@ def _has_modern_tag_or_topic(obj: dict) -> bool:
     return False
 
 
+def _extract_sense_form_of(sense: dict) -> list[tuple[str, str | None]]:
+    tags = [
+        str(t).strip()
+        for t in (sense.get("tags") or [])
+        if str(t).strip() and str(t).strip() not in {"form-of", "alt-of"}
+    ]
+    label = ", ".join(tags) if tags else None
+    targets: list[tuple[str, str | None]] = []
+    for key, fallback_label in (("form_of", "form-of"), ("alt_of", "alt-of")):
+        for item in sense.get(key) or []:
+            if isinstance(item, dict):
+                target = _clean_text(item.get("word"))
+            elif isinstance(item, str):
+                target = _clean_text(item)
+            else:
+                target = ""
+            if target:
+                targets.append((target, label or fallback_label))
+    return targets
+
+
+def _is_clean_reverse_term(term: str) -> bool:
+    if not term or len(term) > 48:
+        return False
+    words = term.split()
+    if not (1 <= len(words) <= 4):
+        return False
+    if any(ch in "()[];/,:“”\"`" for ch in term):
+        return False
+    has_alpha = False
+    for ch in term:
+        if ch.isalpha():
+            has_alpha = True
+        elif ch not in " -'’":
+            return False
+    return has_alpha
+
+
+def _extract_clean_short_en_candidate(
+    gloss: str, pos: str | None, core_en_set: set[str]
+) -> str | None:
+    if not gloss or not _CLEAN_EN_GLOSS_RE.fullmatch(gloss):
+        return None
+    words = gloss.split()
+    if not (1 <= len(words) <= 3):
+        return None
+    first = words[0].lower()
+    if first in _STOP_GLOSS_PREFIXES:
+        return None
+    if first == "to":
+        if pos == "verb" and len(words) == 2:
+            cand = words[1]
+        else:
+            return None
+    else:
+        cand = gloss
+
+    cand_norm = normalize_key(cand)
+    if not cand_norm:
+        return None
+    if cand_norm in core_en_set or (" " not in cand_norm and len(cand_norm) <= 24):
+        return cand
+    return None
+
+
+def _get_group_sense_count(
+    conn: sqlite3.Connection,
+    cache: dict[tuple[int, str, str], int],
+    entry_id: int,
+    pos: str | None,
+    target_lang: str,
+) -> int:
+    key = (entry_id, pos or "", target_lang)
+    if key in cache:
+        return cache[key]
+    if len(cache) > 200_000:
+        cache.clear()
+    cnt = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM senses WHERE entry_id = ? AND COALESCE(pos, '') = ? AND target_lang = ?",
+            key,
+        ).fetchone()[0]
+    )
+    cache[key] = cnt
+    return cnt
+
+
+def _add_sense_capped(
+    conn: sqlite3.Connection,
+    cache: dict[tuple[int, str, str], int],
+    entry_id: int,
+    pos: str | None,
+    target_lang: str,
+    definition: str,
+    *,
+    examples: Iterable[str] | None = None,
+    synonyms: Iterable[str] | None = None,
+    antonyms: Iterable[str] | None = None,
+    tags: Iterable[str] | None = None,
+    headword_norm: str | None = None,
+    cap: int = ENWIKT_MAX_GLOSSES_PER_GROUP,
+) -> int | None:
+    pos_clean = (pos or "").strip().lower()
+    if _get_group_sense_count(conn, cache, entry_id, pos_clean, target_lang) >= cap:
+        return None
+    before_changes = conn.total_changes
+    sense_id = add_sense(
+        conn,
+        entry_id,
+        pos_clean or None,
+        target_lang,
+        definition,
+        examples=examples,
+        synonyms=synonyms,
+        antonyms=antonyms,
+        tags=tags,
+        headword_norm=headword_norm,
+    )
+    if sense_id is not None and conn.total_changes > before_changes:
+        key = (entry_id, pos_clean, target_lang)
+        cache[key] = cache.get(key, 0) + 1
+    return sense_id
+
+
 def ingest_enwiktionary_stream(
     jsonl_iter: Iterable[str],
     core_en_set: set[str],
     conn: sqlite3.Connection,
 ) -> None:
     """Stream-ingest Kaikki English Wiktionary JSONL lines without materializing in memory."""
+    group_counts: dict[tuple[int, str, str], int] = {}
+    deferred_forms: list[tuple[str, str, str | None]] = []
+    retained = 0
+
     for raw_line in jsonl_iter:
         line = raw_line.strip()
         if not line:
@@ -446,22 +635,28 @@ def ingest_enwiktionary_stream(
         except json.JSONDecodeError:
             continue
 
+        raw_lang = obj.get("lang_code")
+        if not isinstance(raw_lang, str):
+            continue
+        lang_code = raw_lang.strip().lower()
+        if lang_code not in {"id", "en"}:
+            continue
+
         word = _clean_text(obj.get("word"))
         word_norm = normalize_key(word)
         if not word_norm:
             continue
 
-        lang_code = _clean_text(obj.get("lang_code")).lower()
-        if lang_code not in {"id", "en"}:
-            continue
-
-        ipa = _extract_ipa(obj)
-        etymology = _clean_text(obj.get("etymology_text")) or None
         pos = _clean_text(obj.get("pos")).lower() or None
-        entry_syns = _extract_word_list(obj.get("synonyms"))
-        entry_ants = _extract_word_list(obj.get("antonyms"))
 
         if lang_code == "id":
+            ipa = _extract_ipa(obj)
+            etymology = _clean_text(obj.get("etymology_text")) or None
+            if etymology and len(etymology) > 180:
+                etymology = etymology[:179].rstrip() + "…"
+            entry_syns = _extract_word_list(obj.get("synonyms"))[:6]
+            entry_ants = _extract_word_list(obj.get("antonyms"))[:6]
+
             entry_id = upsert_entry(conn, word, "id", ipa, etymology, "enwiktionary")
             for sense in obj.get("senses") or []:
                 if not isinstance(sense, dict):
@@ -469,57 +664,194 @@ def ingest_enwiktionary_stream(
                 gloss = _extract_gloss(sense)
                 if not gloss:
                     continue
-                add_sense(
+                added_id = _add_sense_capped(
                     conn,
+                    group_counts,
                     entry_id,
                     pos,
                     "en",
                     gloss,
-                    examples=_extract_examples(sense),
-                    synonyms=_extract_word_list(sense.get("synonyms")) + entry_syns,
-                    antonyms=_extract_word_list(sense.get("antonyms")) + entry_ants,
-                    tags=_extract_tags(sense, obj),
+                    examples=_extract_examples(sense, skip_quotations=True, max_len=180)[
+                        :ENWIKT_MAX_EXAMPLES_PER_SENSE
+                    ],
+                    synonyms=(_extract_word_list(sense.get("synonyms")) + entry_syns)[:6],
+                    antonyms=(_extract_word_list(sense.get("antonyms")) + entry_ants)[:6],
+                    tags=_extract_tags(sense, obj)[:5],
+                    headword_norm=word_norm,
                 )
+                if added_id is not None:
+                    cand = _extract_clean_short_en_candidate(gloss, pos, core_en_set)
+                    if cand is not None:
+                        cand_norm = normalize_key(cand)
+                        if cand_norm != word_norm:
+                            en_id = upsert_entry(conn, cand, "en", None, None, "enwiktionary")
+                            existing_en_to_id = int(
+                                conn.execute(
+                                    "SELECT COUNT(*) FROM senses WHERE entry_id = ? AND target_lang = 'id'",
+                                    (en_id,),
+                                ).fetchone()[0]
+                            )
+                            if existing_en_to_id < 4:
+                                _add_sense_capped(
+                                    conn,
+                                    group_counts,
+                                    en_id,
+                                    pos,
+                                    "id",
+                                    word,
+                                    headword_norm=cand_norm,
+                                )
+
             for tr in _iter_translations(obj):
                 tr_word = _clean_text(tr.get("word"))
                 if tr_word and _is_en_translation(tr):
-                    add_sense(conn, entry_id, pos, "en", tr_word)
+                    _add_sense_capped(
+                        conn,
+                        group_counts,
+                        entry_id,
+                        pos,
+                        "en",
+                        tr_word,
+                        headword_norm=word_norm,
+                    )
                     add_phrase(conn, word, tr_word, "enwiktionary")
-            _ingest_kaikki_forms(conn, entry_id, word_norm, obj)
+                    if _is_clean_reverse_term(tr_word):
+                        tr_norm = normalize_key(tr_word)
+                        if tr_norm and tr_norm != word_norm:
+                            en_tr_id = upsert_entry(conn, tr_word, "en", None, None, "enwiktionary")
+                            _add_sense_capped(
+                                conn,
+                                group_counts,
+                                en_tr_id,
+                                pos,
+                                "id",
+                                word,
+                                headword_norm=tr_norm,
+                            )
+
+            _ingest_kaikki_forms(
+                conn, entry_id, word_norm, obj, skip_multiword_for_single=True
+            )
+            retained += 1
+            if retained % 25000 == 0:
+                conn.commit()
             continue
 
         # lang_code == "en"
-        id_translations = [
+        if pos in ENWIKT_SKIP_POS:
+            continue
+
+        id_translations = _dedup_strings(
             _clean_text(tr.get("word"))
             for tr in _iter_translations(obj)
             if _is_id_translation(tr) and _clean_text(tr.get("word"))
-        ]
-        if not (id_translations or word_norm in core_en_set or _has_modern_tag_or_topic(obj)):
+        )
+        if pos == "name" and not id_translations:
             continue
 
-        entry_id = upsert_entry(conn, word, "en", ipa, etymology, "enwiktionary")
-        for tr_word in _dedup_strings(id_translations):
-            add_sense(conn, entry_id, pos, "id", tr_word)
-            add_phrase(conn, tr_word, word, "enwiktionary")
-
+        real_senses: list[tuple[dict, str]] = []
+        redirect_targets: list[tuple[str, str | None]] = []
         for sense in obj.get("senses") or []:
             if not isinstance(sense, dict):
                 continue
             gloss = _extract_gloss(sense)
-            if not gloss:
-                continue
-            add_sense(
+            targets = _extract_sense_form_of(sense)
+            if targets:
+                redirect_targets.extend(targets)
+            sense_tags = [str(t).strip() for t in (sense.get("tags") or [])]
+            is_redirect = (
+                bool(targets)
+                or "form-of" in sense_tags
+                or "alt-of" in sense_tags
+                or (gloss.lower().startswith(_FORM_OF_PREFIXES) if gloss else False)
+            )
+            if not is_redirect and gloss:
+                real_senses.append((sense, gloss))
+
+        if not real_senses and not id_translations:
+            for base_word, form_label in redirect_targets:
+                base_norm = normalize_key(base_word)
+                if base_norm and base_norm != word_norm:
+                    deferred_forms.append((word, base_norm, form_label))
+            continue
+
+        # Passed retention filter: now extract expensive fields
+        ipa = _extract_ipa(obj)
+        etymology = _clean_text(obj.get("etymology_text")) or None
+        if etymology and len(etymology) > 180:
+            etymology = etymology[:179].rstrip() + "…"
+        entry_syns = _extract_word_list(obj.get("synonyms"))[:6]
+        entry_ants = _extract_word_list(obj.get("antonyms"))[:6]
+
+        entry_id = upsert_entry(conn, word, "en", ipa, etymology, "enwiktionary")
+        for tr_word in id_translations:
+            _add_sense_capped(
                 conn,
+                group_counts,
+                entry_id,
+                pos,
+                "id",
+                tr_word,
+                headword_norm=word_norm,
+            )
+            add_phrase(conn, tr_word, word, "enwiktionary")
+            if _is_clean_reverse_term(tr_word):
+                tr_norm = normalize_key(tr_word)
+                if tr_norm and tr_norm != word_norm:
+                    id_tr_id = upsert_entry(conn, tr_word, "id", None, None, "enwiktionary")
+                    _add_sense_capped(
+                        conn,
+                        group_counts,
+                        id_tr_id,
+                        pos,
+                        "en",
+                        word,
+                        headword_norm=tr_norm,
+                    )
+
+        for sense, gloss in real_senses:
+            _add_sense_capped(
+                conn,
+                group_counts,
                 entry_id,
                 pos,
                 "en",
                 gloss,
-                examples=_extract_examples(sense),
-                synonyms=_extract_word_list(sense.get("synonyms")) + entry_syns,
-                antonyms=_extract_word_list(sense.get("antonyms")) + entry_ants,
-                tags=_extract_tags(sense, obj),
+                examples=_extract_examples(sense, skip_quotations=True, max_len=180)[
+                    :ENWIKT_MAX_EXAMPLES_PER_SENSE
+                ],
+                synonyms=(_extract_word_list(sense.get("synonyms")) + entry_syns)[:6],
+                antonyms=(_extract_word_list(sense.get("antonyms")) + entry_ants)[:6],
+                tags=_extract_tags(sense, obj)[:5],
+                headword_norm=word_norm,
             )
-        _ingest_kaikki_forms(conn, entry_id, word_norm, obj)
+
+        for base_word, form_label in redirect_targets:
+            base_norm = normalize_key(base_word)
+            if base_norm and base_norm != word_norm:
+                deferred_forms.append((word, base_norm, form_label))
+
+        _ingest_kaikki_forms(
+            conn, entry_id, word_norm, obj, skip_multiword_for_single=True
+        )
+        retained += 1
+        if retained % 25000 == 0:
+            conn.commit()
+
+    if deferred_forms:
+        base_id_cache: dict[str, int | None] = {}
+        for form_word, base_norm, form_label in deferred_forms:
+            if base_norm not in base_id_cache:
+                if len(base_id_cache) > 200_000:
+                    base_id_cache.clear()
+                row = conn.execute(
+                    "SELECT id FROM entries WHERE headword_norm = ? AND lang = 'en' LIMIT 1",
+                    (base_norm,),
+                ).fetchone()
+                base_id_cache[base_norm] = int(row[0]) if row is not None else None
+            base_entry_id = base_id_cache[base_norm]
+            if base_entry_id is not None:
+                add_form(conn, base_entry_id, form_word, form_label)
 
 
 def _parse_wn_en_gloss(gloss_raw: str) -> tuple[str, list[str]]:
@@ -626,16 +958,10 @@ def ingest_wordnet_30_and_bahasa(
 
         if en_info is not None:
             _, en_lemmas, en_def, en_examples = en_info
-            en_summary = ", ".join(en_lemmas[:5])
-            if en_summary and en_def:
-                en_target_def = f"{en_summary} — {en_def}"
-            else:
-                en_target_def = en_def or en_summary
         else:
             en_lemmas = []
             en_def = ""
             en_examples = []
-            en_target_def = ""
 
         for id_lemma in id_lemmas:
             id_norm = normalize_key(id_lemma)
@@ -643,15 +969,29 @@ def ingest_wordnet_30_and_bahasa(
                 continue
             siblings = [x for x in id_lemmas if normalize_key(x) != id_norm]
             entry_id = upsert_entry(conn, id_lemma, "id", None, None, "wordnet_bahasa")
-            if en_target_def:
+            filtered_en = [x for x in en_lemmas if normalize_key(x) != id_norm]
+            en_summary = ", ".join(filtered_en[:5])
+            if en_summary:
                 add_sense(
                     conn,
                     entry_id,
                     pos_name,
                     "en",
-                    en_target_def,
+                    en_summary,
                     examples=en_examples,
                     synonyms=siblings,
+                    headword_norm=id_norm,
+                )
+            if en_def:
+                add_sense(
+                    conn,
+                    entry_id,
+                    pos_name,
+                    "en",
+                    en_def,
+                    examples=en_examples,
+                    synonyms=siblings,
+                    headword_norm=id_norm,
                 )
             if id_def:
                 add_sense(
@@ -661,25 +1001,37 @@ def ingest_wordnet_30_and_bahasa(
                     "id",
                     id_def,
                     synonyms=siblings,
+                    headword_norm=id_norm,
                 )
 
         if en_info is not None and en_lemmas:
-            id_summary = ", ".join(id_lemmas[:6])
-            id_target_def = f"{id_summary} — {id_def}" if id_def else id_summary
             for en_lemma in en_lemmas:
                 en_norm = normalize_key(en_lemma)
                 if not en_norm:
                     continue
                 en_siblings = [x for x in en_lemmas if normalize_key(x) != en_norm]
                 en_entry_id = upsert_entry(conn, en_lemma, "en", None, None, "wordnet_en_30")
-                if id_target_def:
+                filtered_id = [x for x in id_lemmas if normalize_key(x) != en_norm]
+                id_summary = ", ".join(filtered_id[:6])
+                if id_summary:
                     add_sense(
                         conn,
                         en_entry_id,
                         pos_name,
                         "id",
-                        id_target_def,
+                        id_summary,
                         synonyms=en_siblings,
+                        headword_norm=en_norm,
+                    )
+                if id_def:
+                    add_sense(
+                        conn,
+                        en_entry_id,
+                        pos_name,
+                        "id",
+                        id_def,
+                        synonyms=en_siblings,
+                        headword_norm=en_norm,
                     )
                 if en_def:
                     add_sense(
@@ -690,6 +1042,7 @@ def ingest_wordnet_30_and_bahasa(
                         en_def,
                         examples=en_examples,
                         synonyms=en_siblings,
+                        headword_norm=en_norm,
                     )
 
             primary_en = en_lemmas[0]
@@ -814,33 +1167,145 @@ def finalize_db(conn: sqlite3.Connection, schema_meta: dict) -> dict[str, int]:
     return counts
 
 
+def ingest_community_packs(packs_dir: Path, conn: sqlite3.Connection) -> None:
+    """Ingest curated bilingual community JSONL packs under community-packs/."""
+    if not packs_dir.is_dir():
+        return
+    for pack_path in sorted(packs_dir.glob("*.jsonl")):
+        with open(pack_path, "rt", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+
+                headword = _clean_text(obj.get("headword"))
+                headword_norm = normalize_key(headword)
+                lang = _clean_text(obj.get("lang")).lower()
+                if not headword_norm or lang not in {"en", "id"}:
+                    continue
+
+                target_lang = _clean_text(obj.get("target_lang")).lower()
+                if target_lang not in {"en", "id"}:
+                    target_lang = "id" if lang == "en" else "en"
+
+                pos = _clean_text(obj.get("pos")).lower() or None
+                ipa = _clean_text(obj.get("ipa")) or None
+                definition = _clean_text(obj.get("definition"))
+                id_gloss = _clean_text(obj.get("id_gloss"))
+                examples = obj.get("examples") or []
+                synonyms = obj.get("synonyms") or []
+                antonyms = obj.get("antonyms") or []
+                tags = obj.get("tags") or []
+
+                entry_id = upsert_entry(
+                    conn, headword, lang, ipa, None, "dictiden_modern"
+                )
+                if definition:
+                    add_sense(
+                        conn,
+                        entry_id,
+                        pos,
+                        target_lang,
+                        definition,
+                        examples=examples,
+                        synonyms=synonyms,
+                        antonyms=antonyms,
+                        tags=tags,
+                        headword_norm=headword_norm,
+                    )
+                if id_gloss:
+                    add_sense(
+                        conn,
+                        entry_id,
+                        pos,
+                        "id",
+                        id_gloss,
+                        examples=examples,
+                        tags=tags,
+                        headword_norm=headword_norm,
+                    )
+
+
+def _expected_total_from_headers(headers, status: int) -> int | None:
+    if headers is None:
+        return None
+    content_range = str(headers.get("Content-Range") or "")
+    match = _CONTENT_RANGE_TOTAL_RE.search(content_range)
+    if match is not None:
+        return int(match.group(1))
+    if status == 200:
+        raw_len = str(headers.get("Content-Length") or "").strip()
+        if raw_len.isdigit():
+            return int(raw_len)
+    return None
+
+
 def _download_with_resume(url: str, dest_path: Path) -> None:
     if dest_path.is_file() and dest_path.stat().st_size > 0:
         return
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     part_path = dest_path.with_name(dest_path.name + ".part")
 
-    existing_size = part_path.stat().st_size if part_path.exists() else 0
-    headers = {"User-Agent": USER_AGENT}
-    if existing_size > 0:
-        headers["Range"] = f"bytes={existing_size}-"
+    force_fresh = False
+    max_attempts = 24
+    for attempt in range(max_attempts):
+        existing_size = part_path.stat().st_size if part_path.exists() else 0
+        headers = {"User-Agent": USER_AGENT}
+        if existing_size > 0 and not force_fresh:
+            headers["Range"] = f"bytes={existing_size}-"
 
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            status = getattr(resp, "status", 200)
-            mode = "ab" if (existing_size > 0 and status == 206) else "wb"
-            with open(part_path, mode) as out_fh:
-                while True:
-                    chunk = resp.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    out_fh.write(chunk)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 416 and part_path.exists() and part_path.stat().st_size > 0:
-            pass
-        else:
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                status = getattr(resp, "status", 200)
+                expected_total = _expected_total_from_headers(
+                    getattr(resp, "headers", None), status
+                )
+                mode = "ab" if (existing_size > 0 and status == 206 and not force_fresh) else "wb"
+                with open(part_path, mode) as out_fh:
+                    while True:
+                        chunk = resp.read(CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        out_fh.write(chunk)
+            current_size = part_path.stat().st_size if part_path.exists() else 0
+            if expected_total is not None and current_size < expected_total:
+                if attempt + 1 >= max_attempts:
+                    raise RuntimeError(
+                        f"Incomplete download for {url}: got {current_size} of {expected_total} bytes"
+                    )
+                force_fresh = False
+                time.sleep(1)
+                continue
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 416 and not force_fresh:
+                content_range = ""
+                if exc.headers is not None:
+                    content_range = str(exc.headers.get("Content-Range") or "")
+                match = _CONTENT_RANGE_TOTAL_RE.search(content_range)
+                if (
+                    match is not None
+                    and part_path.exists()
+                    and part_path.stat().st_size == int(match.group(1))
+                ):
+                    break
+                if part_path.exists():
+                    part_path.unlink()
+                force_fresh = True
+                continue
             raise
+        except (TimeoutError, http.client.HTTPException, urllib.error.URLError, OSError):
+            if attempt + 1 >= max_attempts:
+                raise
+            force_fresh = False
+            time.sleep(2)
 
     os.replace(part_path, dest_path)
 
@@ -950,12 +1415,11 @@ def run_build(args: argparse.Namespace) -> int:
         id_words_path = resolved_files["wikidepia_id"]
         sastrawi_path = resolved_files["sastrawi_roots"]
 
-        with open(en_words_path, "rt", encoding="utf-8", errors="replace") as fh:
-            core_en_set = {
-                normalize_key(line)
-                for line in fh
-                if line.strip() and not line.lstrip().startswith("#")
-            }
+        core_en_set = {
+            normalize_key(line)
+            for line in _open_text_auto(en_words_path)
+            if line.strip() and not line.lstrip().startswith("#")
+        }
         core_en_set.discard("")
 
         ingest_wordlists_and_roots(
@@ -986,11 +1450,17 @@ def run_build(args: argparse.Namespace) -> int:
 
         # 4. Optional full-profile streamed enwiktionary
         if "enwiktionary" in resolved_files:
-            with gzip.open(
-                resolved_files["enwiktionary"], "rt", encoding="utf-8", errors="replace"
-            ) as gz_fh:
-                ingest_enwiktionary_stream(gz_fh, core_en_set, conn)
+            ingest_enwiktionary_stream(
+                _open_text_auto(resolved_files["enwiktionary"]),
+                core_en_set,
+                conn,
+            )
             conn.commit()
+
+        # 5. Curated community packs (both fast & full profiles)
+        packs_dir = Path(getattr(args, "packs_dir", WORKSPACE_ROOT / "community-packs"))
+        ingest_community_packs(packs_dir, conn)
+        conn.commit()
 
         build_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         licenses_summary = ", ".join(
@@ -1080,6 +1550,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--fixtures-dir",
         default=None,
         help="Optional local fixtures directory; skips network downloads when provided.",
+    )
+    parser.add_argument(
+        "--packs-dir",
+        default=str(WORKSPACE_ROOT / "community-packs"),
+        help="Directory containing curated community *.jsonl vocabulary packs.",
     )
     return parser
 
