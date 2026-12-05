@@ -67,10 +67,27 @@ function isDarkThemeActive(state) {
   return false;
 }
 
+const SOURCE_LABELS = {
+  kbbi_v6: 'KBBI VI',
+  enwiktionary: 'Wiktionary',
+  idwiktionary: 'Wiktionary',
+  wiktionary: 'Wiktionary',
+  wordnet_en_30: 'WordNet',
+  wordnet_bahasa: 'WordNet',
+  dictiden_modern: 'Modern Lexicon',
+};
+
 function formatOriginLabel(origin, source) {
   if (origin === 'user') return 'Custom entry';
-  if (origin === 'imported') return source || 'Imported';
-  return source || 'Core lexicon';
+  const raw = origin === 'imported' ? source || 'Imported' : source || 'Core lexicon';
+  const labels = [];
+  for (const part of String(raw).split(',')) {
+    const token = part.trim();
+    if (!token) continue;
+    const mapped = SOURCE_LABELS[token] || token;
+    if (!labels.includes(mapped)) labels.push(mapped);
+  }
+  return labels.length > 0 ? labels.join(', ') : origin === 'imported' ? 'Imported' : 'Core lexicon';
 }
 
 function createActionButton({ label, iconName, className = 'btn', pressed, title, dataset = {}, onClick }) {
@@ -81,7 +98,7 @@ function createActionButton({ label, iconName, className = 'btn', pressed, title
   if (pressed !== undefined) btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
   if (title) {
     btn.title = title;
-    if (!label) btn.setAttribute('aria-label', title);
+    btn.setAttribute('aria-label', title);
   }
   for (const [k, v] of Object.entries(dataset)) {
     btn.dataset[k] = v;
@@ -461,6 +478,57 @@ function renderPhrasesSection(phrases) {
   return wrap;
 }
 
+function renderKbbiPlate(explanations, { compact = false, startIndex = 0, callbacks = {} }) {
+  const section = el('section', 'kbbi-plate');
+  const hasKbbiSource = explanations.some((item) => item?.source === 'kbbi_v6');
+  const headingText = hasKbbiSource
+    ? 'Penjelasan Bahasa Indonesia (KBBI VI)'
+    : 'Penjelasan Bahasa Indonesia';
+  section.setAttribute('aria-label', headingText);
+  if (!compact || startIndex === 0) {
+    section.appendChild(el('h2', 'kbbi-plate-title', headingText));
+  }
+
+  const visibleItems = compact ? explanations.slice(startIndex, startIndex + 1) : explanations;
+  for (const item of visibleItems) {
+    const group = el('div', 'kbbi-group');
+    const termHead = el('div', 'kbbi-term-head');
+    const targetQuery = item?.headword || item?.term || '';
+    const termBtn = el('button', 'kbbi-term-btn', targetQuery);
+    termBtn.type = 'button';
+    if (targetQuery) {
+      termBtn.addEventListener('click', () => callbacks.onSearch?.(targetQuery));
+    }
+    termHead.appendChild(termBtn);
+    if (item?.ipa) {
+      termHead.appendChild(el('span', 'ipa', item.ipa));
+    }
+    if (item?.source === 'kbbi_v6') {
+      termHead.appendChild(el('span', 'kbbi-badge', 'KBBI VI'));
+    }
+    group.appendChild(termHead);
+
+    const senses = Array.isArray(item?.senses) ? item.senses : [];
+    const visibleSenses = compact ? senses.slice(0, 2) : senses;
+    if (visibleSenses.length > 0) {
+      group.appendChild(
+        renderSenseList(visibleSenses, {
+          listClass: 'sense-list kbbi-sense-list',
+          itemClass: 'mono-sense-item',
+          showMeta: true,
+          showExamples: !compact,
+          showLinks: false,
+          showSourceBadge: false,
+          callbacks,
+        })
+      );
+    }
+    section.appendChild(group);
+  }
+
+  return section;
+}
+
 /**
  * Render the Printed Lexicon Sheet across all 4 states: loading, empty (idle & no-match), error, and full/compact entry.
  */
@@ -502,13 +570,47 @@ export function renderSheet(container, state, callbacks = {}) {
   if (state.status === 'idle') {
     const panel = el('div', 'state-panel');
     panel.appendChild(el('h1', 'state-title', 'Offline Indonesian and English lexicon'));
-    panel.appendChild(
-      el(
-        'p',
-        'state-copy',
-        'Type any English or Indonesian word to view bilingual definitions, Indonesian explanations, inflected forms, and phrases.'
-      )
-    );
+    const historyItems = Array.isArray(state.history) ? state.history.slice(0, 6) : [];
+    const bookmarkItems = Array.isArray(state.bookmarks) ? state.bookmarks.slice(0, 6) : [];
+    const hasQuickCompact = Boolean(state.compactMode) && (historyItems.length > 0 || bookmarkItems.length > 0);
+
+    if (!hasQuickCompact) {
+      panel.appendChild(
+        el(
+          'p',
+          'state-copy',
+          'Type any English or Indonesian word to view bilingual definitions, Indonesian explanations, inflected forms, and phrases.'
+        )
+      );
+    } else {
+      if (historyItems.length > 0) {
+        const block = el('div', 'compact-quick-block');
+        block.appendChild(el('span', 'compact-quick-title', 'Recent'));
+        const row = el('div', 'chip-row');
+        for (const item of historyItems) {
+          const chip = el('button', 'word-link', item.query);
+          chip.type = 'button';
+          chip.addEventListener('click', () => callbacks.onSearch?.(item.query));
+          row.appendChild(chip);
+        }
+        block.appendChild(row);
+        panel.appendChild(block);
+      }
+      if (bookmarkItems.length > 0) {
+        const block = el('div', 'compact-quick-block');
+        block.appendChild(el('span', 'compact-quick-title', 'Saved'));
+        const row = el('div', 'chip-row');
+        for (const item of bookmarkItems) {
+          const chip = el('button', 'word-link', item.headword);
+          chip.type = 'button';
+          chip.addEventListener('click', () => callbacks.onSearch?.(item.headword));
+          row.appendChild(chip);
+        }
+        block.appendChild(row);
+        panel.appendChild(block);
+      }
+    }
+
     const chips = el('div', 'chip-row');
     for (const sample of ['makan', 'daring', 'gabut', 'anytime', 'doomscroll', 'terima kasih']) {
       const chip = el('button', 'word-link', sample);
@@ -599,7 +701,7 @@ export function renderSheet(container, state, callbacks = {}) {
     subline.appendChild(
       el('span', 'tag tag--accent', formatDirectionLabel(response?.resolved_direction, entry.lang))
     );
-    subline.appendChild(el('span', 'tag', formatOriginLabel(entry.origin, entry.source)));
+    subline.appendChild(el('span', 'sheet-source', formatOriginLabel(entry.origin, entry.source)));
     titleGroup.appendChild(subline);
     header.appendChild(titleGroup);
 
@@ -609,6 +711,7 @@ export function renderSheet(container, state, callbacks = {}) {
         createActionButton({
           label: 'Edit',
           iconName: 'edit',
+          title: 'Edit custom word',
           className: 'btn',
           dataset: { action: 'edit-custom-word' },
           onClick: () => callbacks.onEditCustomWord?.(entry),
@@ -619,6 +722,7 @@ export function renderSheet(container, state, callbacks = {}) {
       createActionButton({
         label: entry.is_bookmarked ? 'Saved' : 'Save',
         iconName: entry.is_bookmarked ? 'bookmarkFilled' : 'bookmark',
+        title: entry.is_bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Save bookmark (Ctrl+D)',
         className: 'btn',
         pressed: Boolean(entry.is_bookmarked),
         dataset: { action: 'toggle-bookmark' },
@@ -629,6 +733,7 @@ export function renderSheet(container, state, callbacks = {}) {
       createActionButton({
         label: 'Copy',
         iconName: 'copy',
+        title: 'Copy primary translation',
         className: 'btn',
         dataset: { action: 'copy-primary' },
         onClick: () => callbacks.onCopyPrimary?.(entry),
@@ -640,55 +745,6 @@ export function renderSheet(container, state, callbacks = {}) {
     if (response?.resolved_root) {
       sheet.appendChild(el('div', 'stem-notice', `Showing root: ${response.resolved_root}`));
     }
-
-function renderKbbiPlate(explanations, { compact = false, callbacks = {} }) {
-  const section = el('section', 'kbbi-plate');
-  const hasKbbiSource = explanations.some((item) => item?.source === 'kbbi_v6');
-  const headingText = hasKbbiSource
-    ? 'Penjelasan Bahasa Indonesia (KBBI VI)'
-    : 'Penjelasan Bahasa Indonesia';
-  section.setAttribute('aria-label', headingText);
-  section.appendChild(el('h2', 'kbbi-plate-title', headingText));
-
-  const visibleItems = compact ? explanations.slice(0, 1) : explanations;
-  for (const item of visibleItems) {
-    const group = el('div', 'kbbi-group');
-    const termHead = el('div', 'kbbi-term-head');
-    const targetQuery = item?.headword || item?.term || '';
-    const termBtn = el('button', 'kbbi-term-btn', targetQuery);
-    termBtn.type = 'button';
-    if (targetQuery) {
-      termBtn.addEventListener('click', () => callbacks.onSearch?.(targetQuery));
-    }
-    termHead.appendChild(termBtn);
-    if (item?.ipa) {
-      termHead.appendChild(el('span', 'ipa', item.ipa));
-    }
-    if (item?.source === 'kbbi_v6') {
-      termHead.appendChild(el('span', 'kbbi-badge', 'KBBI VI'));
-    }
-    group.appendChild(termHead);
-
-    const senses = Array.isArray(item?.senses) ? item.senses : [];
-    const visibleSenses = compact ? senses.slice(0, 2) : senses;
-    if (visibleSenses.length > 0) {
-      group.appendChild(
-        renderSenseList(visibleSenses, {
-          listClass: 'sense-list kbbi-sense-list',
-          itemClass: 'mono-sense-item',
-          showMeta: true,
-          showExamples: !compact,
-          showLinks: false,
-          showSourceBadge: false,
-          callbacks,
-        })
-      );
-    }
-    section.appendChild(group);
-  }
-
-  return section;
-}
 
     const showIdMono = state.settings?.show_id_monolingual !== false;
     const isIdEntry = entry.lang === 'id';
@@ -792,9 +848,128 @@ function renderKbbiPlate(explanations, { compact = false, callbacks = {} }) {
   }
 
   const showPhrases = state.settings?.show_phrases !== false;
-  if (showPhrases && phrases.length > 0) {
-    const displayedPhrases = state.compactMode ? phrases.slice(0, 3) : phrases;
+  const displayedPhrases = state.compactMode ? phrases.slice(0, 2) : phrases;
+  if (showPhrases && displayedPhrases.length > 0) {
     sheet.appendChild(renderPhrasesSection(displayedPhrases));
+  }
+
+  if (state.compactMode && entry) {
+    const showIdMono = state.settings?.show_id_monolingual !== false;
+    const isIdEntry = entry.lang === 'id';
+    const isEnEntry = entry.lang === 'en';
+    const idTranslations = isEnEntry ? entry.senses.filter((s) => s.target_lang === 'id') : [];
+    const enDefinitions = isEnEntry ? entry.senses.filter((s) => s.target_lang === 'en') : [];
+    const primarySenses = isIdEntry
+      ? entry.senses.filter((s) => s.target_lang !== 'id')
+      : idTranslations.length > 0
+      ? idTranslations
+      : entry.senses;
+    const mainListSource = primarySenses.length > 0 ? primarySenses : entry.senses;
+    const primaryLimit = isEnEntry && idTranslations.length > 0 ? 2 : 3;
+    const extraPrimary = mainListSource.slice(primaryLimit);
+    const idMonoSenses = isIdEntry ? entry.senses.filter((s) => s.target_lang === 'id') : [];
+    const extraMono = showIdMono ? idMonoSenses.slice(1) : [];
+    const kbbiList = isEnEntry && Array.isArray(entry.kbbi_explanations) ? entry.kbbi_explanations : [];
+    const hasKbbiPlate = showIdMono && kbbiList.length > 0;
+    const extraKbbi =
+      hasKbbiPlate && (kbbiList.length > 1 || (kbbiList[0]?.senses?.length || 0) > 2)
+        ? kbbiList
+        : [];
+    const hiddenEnDefs =
+      isEnEntry && idTranslations.length > 0 && hasKbbiPlate ? enDefinitions : enDefinitions.slice(2);
+    const hiddenForms = entry.forms || [];
+    const hiddenEty = entry.etymology || '';
+    const extraPhrases = showPhrases ? phrases.slice(displayedPhrases.length) : [];
+
+    const hasOverflow =
+      extraPrimary.length > 0 ||
+      extraMono.length > 0 ||
+      extraKbbi.length > 0 ||
+      hiddenEnDefs.length > 0 ||
+      hiddenForms.length > 0 ||
+      Boolean(hiddenEty) ||
+      extraPhrases.length > 0;
+
+    if (hasOverflow) {
+      const details = el('details', 'compact-more');
+      const summary = el('summary', 'compact-more-summary', 'More definitions and details');
+      details.appendChild(summary);
+
+      const populateMore = () => {
+        if (details.dataset.populated === 'true') return;
+        details.dataset.populated = 'true';
+        const body = el('div', 'compact-more-body');
+        if (extraPrimary.length > 0) {
+          body.appendChild(
+            renderSenseList(extraPrimary, {
+              showMeta: true,
+              showExamples: true,
+              showLinks: true,
+              callbacks,
+            })
+          );
+        }
+        if (extraKbbi.length > 0) {
+          body.appendChild(renderKbbiPlate(extraKbbi, { compact: false, callbacks }));
+        }
+        if (hiddenEnDefs.length > 0) {
+          const enSection = el('section', 'en-defs-section');
+          enSection.appendChild(el('h2', 'section-heading', 'English definitions'));
+          enSection.appendChild(
+            renderSenseList(hiddenEnDefs, {
+              showMeta: true,
+              showExamples: true,
+              showLinks: true,
+              callbacks,
+            })
+          );
+          body.appendChild(enSection);
+        }
+        if (extraMono.length > 0) {
+          const monoMore = el('section', 'id-mono-block');
+          monoMore.appendChild(el('h2', 'id-mono-title', 'Arti tambahan (Bahasa Indonesia)'));
+          monoMore.appendChild(
+            renderSenseList(extraMono, {
+              itemClass: 'mono-sense-item',
+              showMeta: true,
+              showExamples: true,
+              showLinks: false,
+              callbacks,
+            })
+          );
+          body.appendChild(monoMore);
+        }
+        if (hiddenForms.length > 0) {
+          const formsSection = el('section');
+          formsSection.appendChild(el('h2', 'section-heading', 'Forms'));
+          const chipRow = el('div', 'chip-row');
+          for (const f of hiddenForms) {
+            const label = f.label ? `${f.form} (${f.label})` : f.form;
+            const btn = el('button', 'word-link', label);
+            btn.type = 'button';
+            btn.addEventListener('click', () => callbacks.onSearch?.(f.form));
+            chipRow.appendChild(btn);
+          }
+          formsSection.appendChild(chipRow);
+          body.appendChild(formsSection);
+        }
+        if (hiddenEty) {
+          const etySection = el('section');
+          etySection.appendChild(el('h2', 'section-heading', 'Etymology'));
+          etySection.appendChild(el('p', 'state-copy', hiddenEty));
+          body.appendChild(etySection);
+        }
+        if (extraPhrases.length > 0) {
+          body.appendChild(renderPhrasesSection(extraPhrases));
+        }
+        details.appendChild(body);
+      };
+
+      details.addEventListener('toggle', () => {
+        if (details.open) populateMore();
+      });
+      sheet.appendChild(details);
+    }
   }
 
   const showContains = state.settings?.show_contains !== false;
@@ -819,27 +994,33 @@ function renderKbbiPlate(explanations, { compact = false, callbacks = {} }) {
 /**
  * Render the bottom status bar.
  */
-export function renderStatusbar(container, state) {
+export function renderStatusbar(container, state, callbacks = {}) {
   container.replaceChildren();
 
-  const left = el('div', 'status-group');
+  const left = el('div', 'status-group status-left');
   const countText = state.stats
     ? `${state.stats.entries_total.toLocaleString()} entries`
     : 'Offline lexicon ready';
-  left.appendChild(el('span', 'status-mono', countText));
+  left.appendChild(el('span', 'status-mono status-count', countText));
   const edition = state.stats?.edition || state.stats?.profile;
   if (edition) {
-    left.appendChild(el('span', null, `Edition: ${edition}`));
+    left.appendChild(el('span', 'status-edition', `Edition: ${edition}`));
   }
   container.appendChild(left);
 
-  const right = el('div', 'status-group');
+  const right = el('div', 'status-group status-right');
   if (state.toastMessage) {
-    right.appendChild(el('span', null, state.toastMessage));
+    right.appendChild(el('span', 'status-toast', state.toastMessage));
   } else {
     const clipState = state.settings?.clipboard_monitor ? 'Clipboard watch on' : 'Clipboard watch off';
-    right.appendChild(el('span', null, clipState));
+    right.appendChild(el('span', 'status-clip', clipState));
   }
+  const expandBtn = el('button', 'status-expand-btn', 'Full mode');
+  expandBtn.type = 'button';
+  expandBtn.title = 'Return to full mode (Ctrl+Shift+M)';
+  expandBtn.dataset.action = 'expand-from-status';
+  expandBtn.addEventListener('click', () => callbacks.onToggleCompact?.());
+  right.appendChild(expandBtn);
   container.appendChild(right);
 }
 
@@ -875,5 +1056,5 @@ export function renderApp(root, state, callbacks = {}) {
   renderToolbar(toolbar, state, callbacks);
   renderSidebar(rail, state, callbacks);
   renderSheet(sheetPane, state, callbacks);
-  renderStatusbar(statusbar, state);
+  renderStatusbar(statusbar, state, callbacks);
 }

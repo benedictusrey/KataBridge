@@ -52,7 +52,12 @@
   --display-weight: 600;
 }
 
+[data-mode="light"] {
+  color-scheme: light;
+}
+
 [data-mode="dark"] {
+  color-scheme: dark;
   --color-paper: oklch(14.5% 0.012 245);
   --color-paper-2: oklch(17.5% 0.012 245);
   --color-paper-3: oklch(22% 0.013 245);
@@ -77,6 +82,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode="light"]) {
+    color-scheme: dark;
     --color-paper: oklch(14.5% 0.012 245);
     --color-paper-2: oklch(17.5% 0.012 245);
     --color-paper-3: oklch(22% 0.013 245);

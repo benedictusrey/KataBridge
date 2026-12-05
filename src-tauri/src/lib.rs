@@ -214,9 +214,9 @@ fn apply_compact_mode_window(
                     }
                 }
             }
-            win.set_min_size(Some(LogicalSize::new(360u32, 180u32)))
+            win.set_min_size(Some(LogicalSize::new(380u32, 260u32)))
                 .map_err(|e| format!("failed to set compact min_size: {e}"))?;
-            win.set_size(LogicalSize::new(440u32, 240u32))
+            win.set_size(LogicalSize::new(480u32, 360u32))
                 .map_err(|e| format!("failed to set compact window size: {e}"))?;
             win.set_always_on_top(true)
                 .map_err(|e| format!("failed to enable always_on_top: {e}"))?;

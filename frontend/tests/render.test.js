@@ -756,4 +756,90 @@ test('test_en_entry_renders_kbbi_v6_plate_and_separates_english_defs', () => {
     'compact mode caps KBBI senses to 2'
   );
   assert.equal(sheetHost.querySelector('.en-defs-section'), null, 'compact mode hides English defs when KBBI VI plate is shown');
+
+  // Expanding compact-more populates full KBBI groups and English definitions on demand
+  const details = sheetHost.querySelector('details.compact-more');
+  assert.ok(details, 'compact mode includes progressive disclosure details');
+  details.open = true;
+  details.dispatchEvent(new dom.window.Event('toggle'));
+  assert.ok(details.querySelector('.en-defs-section'), 'expanded compact-more reveals English definitions');
+  assert.ok(details.textContent.includes('arti ketiga tersembunyi di compact mode'), 'expanded compact-more reveals remaining KBBI senses');
+});
+
+test('test_humanized_sources_css_hygiene_and_compact_idle_statusbar', () => {
+  const tokensCss = readFileSync(fileURLToPath(new URL('../styles/tokens.css', import.meta.url)), 'utf8');
+  const appCss = readFileSync(fileURLToPath(new URL('../styles/app.css', import.meta.url)), 'utf8');
+
+  assert.match(tokensCss, /\[data-mode="dark"\][\s\S]*color-scheme:\s*dark/i);
+  assert.match(appCss, /::-webkit-search-cancel-button/, 'app.css suppresses native search cancel icon');
+
+  const dom = new JSDOM(
+    `<!doctype html><html><head><style>${tokensCss}\n${appCss}</style></head><body><div id="app"></div></body></html>`
+  );
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+  const root = dom.window.document.getElementById('app');
+
+  const searched = [];
+  let compactToggles = 0;
+
+  // 1. Humanized source label (no snake_case identifiers in Full Mode sheet)
+  renderApp(
+    root,
+    baseState({
+      status: 'ready',
+      query: 'as',
+      activeEntry: {
+        id: 1,
+        headword: 'as',
+        headword_norm: 'as',
+        lang: 'en',
+        ipa: '/əz/',
+        source: 'wordnet_en_30,enwiktionary,kbbi_v6',
+        origin: 'core',
+        is_bookmarked: false,
+        senses: [{ pos: 'adv', target_lang: 'id', definition: 'sebagai', examples: [], synonyms: [], antonyms: [], tags: [], origin: 'core' }],
+        forms: [],
+      },
+      response: { query: 'as', query_norm: 'as', resolved_direction: 'en-id', neighbors: [], phrases: [], contains: [], suggestions: [] },
+    }),
+    {}
+  );
+  const srcText = root.querySelector('.sheet-source')?.textContent || '';
+  assert.equal(srcText, 'WordNet, Wiktionary, KBBI VI');
+  assert.ok(!root.textContent.includes('wordnet_en_30'));
+
+  // 2. Compact idle mode shows Recent/Saved quick chips, keeps theme toggle visible, and renders status toast + Full mode CTA
+  renderApp(
+    root,
+    baseState({
+      status: 'idle',
+      compactMode: true,
+      history: [{ query: 'algorithm', query_norm: 'algorithm', lang: 'en-id', searched_at: 1 }],
+      bookmarks: [{ headword: 'daring', headword_norm: 'daring', lang: 'id', created_at: 2 }],
+      toastMessage: 'Copied primary translation',
+    }),
+    {
+      onSearch: (q) => searched.push(q),
+      onToggleCompact: () => { compactToggles += 1; },
+    }
+  );
+
+  assert.match(root.textContent, /Recent/);
+  assert.match(root.textContent, /Saved/);
+  const themeBtn = root.querySelector('[data-action="toggle-theme"]');
+  assert.notEqual(dom.window.getComputedStyle(themeBtn).display, 'none', 'theme toggle remains visible in compact mode');
+  const statusbar = root.querySelector('#statusbar');
+  assert.notEqual(dom.window.getComputedStyle(statusbar).display, 'none', 'compact statusbar remains visible for toast & quick exit');
+  assert.match(statusbar.textContent, /Copied primary translation/);
+
+  const algoChip = [...root.querySelectorAll('.compact-quick-block .word-link')].find((b) => b.textContent === 'algorithm');
+  assert.ok(algoChip);
+  algoChip.click();
+  assert.deepEqual(searched, ['algorithm']);
+
+  const expandBtn = statusbar.querySelector('[data-action="expand-from-status"]');
+  assert.ok(expandBtn);
+  expandBtn.click();
+  assert.equal(compactToggles, 1);
 });

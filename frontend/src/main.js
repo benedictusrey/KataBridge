@@ -123,7 +123,11 @@ async function bootstrap() {
       }).catch(() => {});
     },
     async onCopyPrimary(entry) {
-      const firstDef = entry?.senses?.[0]?.definition;
+      const targetLang = entry?.lang === 'en' ? 'id' : entry?.lang === 'id' ? 'en' : null;
+      const preferred =
+        (targetLang && entry?.senses?.find((s) => s.target_lang === targetLang)) ||
+        entry?.senses?.[0];
+      const firstDef = preferred?.definition;
       if (!firstDef) return;
       try {
         await navigator.clipboard.writeText(firstDef);

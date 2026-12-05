@@ -20,6 +20,7 @@ body {
   font-size: var(--text-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  scrollbar-width: thin;
   scrollbar-color: var(--color-rule-2) var(--color-paper);
 }
 
@@ -54,6 +55,11 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+input,
+textarea {
+  caret-color: var(--color-accent);
 }
 
 button {
