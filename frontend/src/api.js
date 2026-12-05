@@ -218,6 +218,85 @@ const MOCK_ENTRIES = [
     ],
     forms: [],
   },
+  {
+    id: 7,
+    headword: 'anytime',
+    headword_norm: 'anytime',
+    lang: 'en',
+    ipa: '/ˈɛn.i.taɪm/',
+    etymology: 'Compound of any + time.',
+    source: 'wiktionary',
+    origin: 'core',
+    senses: [
+      {
+        pos: 'adverb',
+        target_lang: 'id',
+        definition: 'kapan saja; sewaktu-waktu',
+        examples: ['Feel free to drop by anytime.'],
+        synonyms: ['whenever'],
+        antonyms: [],
+        tags: [],
+        origin: 'core',
+      },
+    ],
+    forms: [],
+  },
+  {
+    id: 8,
+    headword: 'doomscroll',
+    headword_norm: 'doomscroll',
+    lang: 'en',
+    ipa: '/ˈduːm.skroʊl/',
+    etymology: 'Modern blend of doom + scroll.',
+    source: 'wiktionary',
+    origin: 'core',
+    senses: [
+      {
+        pos: 'verb',
+        target_lang: 'id',
+        definition: 'terus menggulir berita buruk di layar secara kompulsif',
+        examples: ['Try not to doomscroll right before sleep.'],
+        synonyms: [],
+        antonyms: [],
+        tags: ['informal'],
+        origin: 'core',
+      },
+    ],
+    forms: [{ form: 'doomscrolling', label: 'participle' }],
+  },
+  {
+    id: 9,
+    headword: 'terima kasih',
+    headword_norm: 'terima kasih',
+    lang: 'id',
+    ipa: '/tə.ri.ma ka.sih/',
+    etymology: 'Literally to receive affection.',
+    source: 'wiktionary',
+    origin: 'core',
+    senses: [
+      {
+        pos: 'phrase',
+        target_lang: 'en',
+        definition: 'thank you',
+        examples: ['Terima kasih atas bantuannya.'],
+        synonyms: ['makasih'],
+        antonyms: [],
+        tags: [],
+        origin: 'core',
+      },
+      {
+        pos: 'phrase',
+        target_lang: 'id',
+        definition: 'ungkapan rasa syukur setelah menerima kebaikan atau pertolongan',
+        examples: [],
+        synonyms: [],
+        antonyms: [],
+        tags: [],
+        origin: 'core',
+      },
+    ],
+    forms: [],
+  },
 ];
 
 const MOCK_PHRASES = [
@@ -288,6 +367,7 @@ export function createMockApi() {
           phrases: [],
           contains: [],
           suggestions: [],
+          alternate_lang_match: null,
         };
       }
 
@@ -358,6 +438,19 @@ export function createMockApi() {
             .map((e) => e.headword)
         : [];
 
+      let alternate_lang_match = null;
+      if (!exact_entry && allowedLang) {
+        const alt = all.find(
+          (e) =>
+            e.lang !== allowedLang &&
+            (e.headword_norm === norm ||
+              (e.forms || []).some((f) => normalizeMock(f.form) === norm))
+        );
+        if (alt) {
+          alternate_lang_match = alt.lang;
+        }
+      }
+
       const resolved_direction =
         direction === 'auto'
           ? exact_entry
@@ -384,6 +477,7 @@ export function createMockApi() {
         phrases,
         contains,
         suggestions,
+        alternate_lang_match,
       };
     },
     async getEntry(id, origin) {

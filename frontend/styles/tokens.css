@@ -3,25 +3,25 @@
 :root {
   color-scheme: light dark;
 
-  --color-paper: oklch(84% 0.012 245);
-  --color-paper-2: oklch(81% 0.012 245);
-  --color-paper-3: oklch(77% 0.012 245);
-  --color-sheet: oklch(93.5% 0.008 245);
+  --color-paper: oklch(91.5% 0.008 245);
+  --color-paper-2: oklch(94.5% 0.006 245);
+  --color-paper-3: oklch(88% 0.010 245);
+  --color-sheet: oklch(98.2% 0.004 245);
 
-  --color-ink: oklch(16% 0.020 245);
-  --color-ink-2: oklch(24% 0.018 245);
-  --color-muted: oklch(38% 0.016 245);
+  --color-ink: oklch(17% 0.018 245);
+  --color-ink-2: oklch(28% 0.015 245);
+  --color-muted: oklch(44% 0.014 245);
 
-  --color-rule: oklch(73% 0.013 240);
-  --color-rule-2: oklch(32% 0.018 240);
+  --color-rule: oklch(83% 0.009 240);
+  --color-rule-2: oklch(34% 0.016 240);
 
-  --color-accent: oklch(45% 0.180 350);
-  --color-accent-2: oklch(37% 0.160 350);
-  --color-accent-ink: oklch(97% 0.006 245);
-  --color-focus: oklch(46% 0.190 350);
+  --color-accent: oklch(45% 0.175 350);
+  --color-accent-2: oklch(37% 0.155 350);
+  --color-accent-ink: oklch(98% 0.004 245);
+  --color-focus: oklch(46% 0.185 350);
 
   --color-error: oklch(44% 0.180 25);
-  --color-error-bg: oklch(92% 0.025 25);
+  --color-error-bg: oklch(94% 0.020 25);
   --color-ok: oklch(40% 0.120 155);
 
   --font-display: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -53,10 +53,10 @@
 }
 
 [data-mode="dark"] {
-  --color-paper: oklch(15% 0.012 245);
-  --color-paper-2: oklch(18% 0.012 245);
-  --color-paper-3: oklch(22% 0.012 245);
-  --color-sheet: oklch(21% 0.011 245);
+  --color-paper: oklch(14.5% 0.012 245);
+  --color-paper-2: oklch(17.5% 0.012 245);
+  --color-paper-3: oklch(22% 0.013 245);
+  --color-sheet: oklch(20.5% 0.011 245);
 
   --color-ink: oklch(93% 0.008 245);
   --color-ink-2: oklch(84% 0.010 245);
@@ -77,10 +77,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode="light"]) {
-    --color-paper: oklch(15% 0.012 245);
-    --color-paper-2: oklch(18% 0.012 245);
-    --color-paper-3: oklch(22% 0.012 245);
-    --color-sheet: oklch(21% 0.011 245);
+    --color-paper: oklch(14.5% 0.012 245);
+    --color-paper-2: oklch(17.5% 0.012 245);
+    --color-paper-3: oklch(22% 0.013 245);
+    --color-sheet: oklch(20.5% 0.011 245);
 
     --color-ink: oklch(93% 0.008 245);
     --color-ink-2: oklch(84% 0.010 245);

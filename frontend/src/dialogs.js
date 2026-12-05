@@ -411,7 +411,9 @@ export function createDialogControllers(api, store) {
     if (stats) {
       const table = el('table', 'stats-table');
       const tbody = el('tbody');
+      const edition = stats.edition || stats.profile;
       const rows = [
+        ...(edition ? [['Edition', edition]] : []),
         ['Total core entries', stats.entries_total.toLocaleString()],
         ['English entries', stats.entries_en.toLocaleString()],
         ['Indonesian entries', stats.entries_id.toLocaleString()],

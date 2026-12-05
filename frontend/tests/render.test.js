@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { renderApp, renderSheet, renderToolbar } from '../src/render.js';
 import { createDialogControllers } from '../src/dialogs.js';
@@ -392,4 +395,199 @@ test('test_dialogs_guard_open_showModal_and_clamp_settings', async () => {
   assert.equal(lastSavedSettings.words_after, 50);
   assert.equal(lastSavedSettings.max_contains, 0);
   assert.equal(lastSavedSettings.max_history, 200);
+});
+
+test('test_empty_state_renders_alternate_lang_switch_and_suggestions', () => {
+  const dom = createDom();
+  const sheetHost = dom.window.document.createElement('div');
+  const triggered = [];
+  const callbacks = {
+    onSearch: (q) => triggered.push({ type: 'search', q }),
+    onAddMissingWord: (q) => triggered.push({ type: 'add', q }),
+    onSwitchAndSearch: (dir, q) => triggered.push({ type: 'switch', dir, q }),
+  };
+
+  renderSheet(
+    sheetHost,
+    baseState({
+      query: 'makan',
+      direction: 'en-id',
+      status: 'empty',
+      response: {
+        query: 'makan',
+        query_norm: 'makan',
+        resolved_direction: 'en-id',
+        resolved_root: null,
+        exact_entry: null,
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: ['make'],
+        alternate_lang_match: 'id',
+      },
+    }),
+    callbacks
+  );
+
+  const switchBtn = sheetHost.querySelector('[data-action="switch-lang-search"]');
+  assert.ok(switchBtn, 'empty state must render alternate-language switch CTA');
+  assert.ok(switchBtn.classList.contains('btn--primary'), 'switch CTA must be primary when present');
+  assert.match(switchBtn.textContent, /Indonesian/);
+  assert.match(switchBtn.textContent, /makan/);
+
+  const addBtn = sheetHost.querySelector('[data-action="add-missing-word"]');
+  assert.ok(addBtn, 'Add custom word CTA must still exist');
+  assert.equal(addBtn.classList.contains('btn--primary'), false, 'Add CTA must be secondary when switch CTA or suggestions exist');
+
+  const sugBtn = sheetHost.querySelector('[data-suggestion="make"]');
+  assert.ok(sugBtn, 'suggestion chip must render');
+  sugBtn.click();
+  assert.deepEqual(triggered.at(-1), { type: 'search', q: 'make' });
+
+  switchBtn.click();
+  assert.deepEqual(triggered.at(-1), { type: 'switch', dir: 'id-en', q: 'makan' });
+
+  // Also test en alternate match
+  renderSheet(
+    sheetHost,
+    baseState({
+      query: 'anytime',
+      direction: 'id-en',
+      status: 'empty',
+      response: {
+        query: 'anytime',
+        query_norm: 'anytime',
+        resolved_direction: 'id-en',
+        resolved_root: null,
+        exact_entry: null,
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: [],
+        alternate_lang_match: 'en',
+      },
+    }),
+    callbacks
+  );
+  const switchEnBtn = sheetHost.querySelector('[data-action="switch-lang-search"]');
+  assert.ok(switchEnBtn);
+  assert.match(switchEnBtn.textContent, /English/);
+  switchEnBtn.click();
+  assert.deepEqual(triggered.at(-1), { type: 'switch', dir: 'en-id', q: 'anytime' });
+});
+
+test('test_compact_toolbar_has_dir_cycle_button_and_hidden_attr_respected', async () => {
+  const baseCss = readFileSync(
+    fileURLToPath(new URL('../styles/base.css', import.meta.url)),
+    'utf8'
+  );
+  const appCss = readFileSync(
+    fileURLToPath(new URL('../styles/app.css', import.meta.url)),
+    'utf8'
+  );
+  assert.match(baseCss, /\[hidden\]\s*\{[^}]*display:\s*none\s*!important/i, 'base.css must force [hidden] { display: none !important }');
+  assert.match(appCss, /\[data-compact="true"\]\s+\.dir-cycle-btn\s*\{[^}]*display:\s*inline-flex/i, 'app.css must display .dir-cycle-btn in compact mode');
+
+  const dom = new JSDOM(
+    `<!doctype html><html><head><style>${baseCss}\n${appCss}</style></head><body><div id="app"></div>` +
+      '<dialog id="dialog-custom-word"></dialog>' +
+      '<dialog id="dialog-settings"></dialog>' +
+      '<dialog id="dialog-data"></dialog>' +
+      '</body></html>'
+  );
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+
+  for (const dlg of dom.window.document.querySelectorAll('dialog')) {
+    dlg.showModal = function showModal() { this.open = true; };
+    dlg.close = function close() { this.open = false; };
+  }
+
+  let cycles = 0;
+  let themeToggles = 0;
+  const toolbar = dom.window.document.createElement('header');
+  toolbar.id = 'toolbar';
+  dom.window.document.getElementById('app').appendChild(toolbar);
+
+  renderToolbar(toolbar, baseState({ direction: 'auto', compactMode: true }), {
+    onCycleDirection: () => { cycles += 1; },
+    onToggleTheme: () => { themeToggles += 1; },
+  });
+
+  const cycleBtn = toolbar.querySelector('.dir-cycle-btn[data-action="cycle-direction"]');
+  assert.ok(cycleBtn, 'compact toolbar must include .dir-cycle-btn');
+  assert.equal(cycleBtn.textContent, 'Auto');
+  cycleBtn.click();
+  assert.equal(cycles, 1);
+
+  renderToolbar(toolbar, baseState({ direction: 'en-id', compactMode: true }), {});
+  assert.equal(cycleBtn.textContent, 'En-Id');
+  renderToolbar(toolbar, baseState({ direction: 'id-en', compactMode: true }), {});
+  assert.equal(cycleBtn.textContent, 'Id-En');
+
+  const themeBtn = toolbar.querySelector('[data-action="toggle-theme"]');
+  assert.ok(themeBtn, 'toolbar must include theme toggle button');
+  themeBtn.click();
+  assert.equal(themeToggles, 1);
+
+  // Verify [hidden] on Apply update inside Data dialog stays hidden with CSS computed style
+  const fakeApi = {
+    isTauri: false,
+    async getSettings() { return baseState().settings; },
+    async listHistory() { return []; },
+    async listBookmarks() { return []; },
+    async listCustomWords() { return []; },
+    async getDictionaryStats() {
+      return {
+        entries_total: 10,
+        entries_en: 5,
+        entries_id: 5,
+        senses_total: 12,
+        senses_id_mono: 4,
+        forms: 2,
+        phrases: 1,
+        spell_lexicon: 10,
+        build_date: '2026-12-05',
+        profile: 'full',
+        edition: 'full',
+        licenses_summary: 'MIT',
+        user_entries: 0,
+        imported_entries: 0,
+        imported_phrases: 0,
+        active_core_path: 'outputs/dictiden-core.db',
+        data_dir: 'data',
+      };
+    },
+  };
+  const store = createStore(fakeApi);
+  await store.init();
+  const dialogs = createDialogControllers(fakeApi, store);
+  await dialogs.openDataDialog();
+
+  const dataDlg = dom.window.document.getElementById('dialog-data');
+  const applyBtn = [...dataDlg.querySelectorAll('button')].find((b) => b.textContent === 'Apply update');
+  assert.ok(applyBtn, 'Apply update button exists in data dialog');
+  assert.equal(applyBtn.hidden, true);
+  assert.equal(dom.window.getComputedStyle(applyBtn).display, 'none', 'Apply update with hidden=true must compute to display: none');
+  assert.match(dataDlg.textContent, /full/, 'data dialog cleanly renders stats edition');
+});
+
+test('test_zero_kamus_strings_in_frontend', () => {
+  const frontendRoot = fileURLToPath(new URL('..', import.meta.url));
+  const files = [];
+  function walk(dir) {
+    for (const entry of readdirSync(dir)) {
+      if (entry === 'node_modules' || entry === 'dist') continue;
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (/\.(js|html|css)$/i.test(entry)) files.push(full);
+    }
+  }
+  walk(frontendRoot);
+
+  for (const file of files) {
+    if (file.endsWith('render.test.js')) continue;
+    const content = readFileSync(file, 'utf8');
+    assert.equal(/kamus/i.test(content), false, `Found forbidden "kamus" reference in ${file}`);
+  }
 });

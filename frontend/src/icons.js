@@ -22,13 +22,22 @@ const ICON_PATHS = {
     { tag: 'path', attrs: { d: 'M8 3v10M3 8h10' } },
   ],
   settings: [
-    { tag: 'circle', attrs: { cx: '8', cy: '8', r: '2.2' } },
+    { tag: 'path', attrs: { d: 'M2.5 4h11M2.5 8h11M2.5 12h11' } },
+    { tag: 'rect', attrs: { x: '4.5', y: '2.5', width: '2', height: '3', fill: 'currentColor' } },
+    { tag: 'rect', attrs: { x: '9.5', y: '6.5', width: '2', height: '3', fill: 'currentColor' } },
+    { tag: 'rect', attrs: { x: '5.5', y: '10.5', width: '2', height: '3', fill: 'currentColor' } },
+  ],
+  sun: [
+    { tag: 'circle', attrs: { cx: '8', cy: '8', r: '3' } },
     {
       tag: 'path',
       attrs: {
-        d: 'M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1',
+        d: 'M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1',
       },
     },
+  ],
+  moon: [
+    { tag: 'path', attrs: { d: 'M12.6 9.8A5 5 0 0 1 6.2 3.4a5.2 5.2 0 1 0 6.4 6.4z' } },
   ],
   database: [
     { tag: 'ellipse', attrs: { cx: '8', cy: '3.8', rx: '5', ry: '1.8' } },

@@ -45,6 +45,28 @@ function formatDirectionLabel(dir, lang) {
   return 'Bilingual';
 }
 
+function directionShortLabel(dir) {
+  if (dir === 'en-id') return 'En-Id';
+  if (dir === 'id-en') return 'Id-En';
+  return 'Auto';
+}
+
+function isDarkThemeActive(state) {
+  const pref = state.settings?.theme;
+  if (pref === 'dark') return true;
+  if (pref === 'light') return false;
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.mode === 'dark') {
+    return true;
+  }
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.mode === 'light') {
+    return false;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return false;
+}
+
 function formatOriginLabel(origin, source) {
   if (origin === 'user') return 'Custom entry';
   if (origin === 'imported') return source || 'Imported';
@@ -124,6 +146,15 @@ export function renderToolbar(container, state, callbacks = {}) {
     }
     container.appendChild(dirGroup);
 
+    const dirCycleBtn = createActionButton({
+      label: directionShortLabel(state.direction),
+      className: 'dir-cycle-btn',
+      title: 'Cycle lookup direction',
+      dataset: { action: 'cycle-direction' },
+      onClick: () => callbacks.onCycleDirection?.(),
+    });
+    container.appendChild(dirCycleBtn);
+
     const actions = el('div', 'toolbar-actions');
     actions.appendChild(
       createActionButton({
@@ -165,6 +196,15 @@ export function renderToolbar(container, state, callbacks = {}) {
     );
     actions.appendChild(
       createActionButton({
+        iconName: isDarkThemeActive(state) ? 'sun' : 'moon',
+        className: 'icon-btn',
+        title: 'Toggle light or dark theme',
+        dataset: { action: 'toggle-theme' },
+        onClick: () => callbacks.onToggleTheme?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
         iconName: 'settings',
         className: 'icon-btn',
         title: 'Settings',
@@ -188,6 +228,11 @@ export function renderToolbar(container, state, callbacks = {}) {
     btn.setAttribute('aria-pressed', btn.dataset.direction === state.direction ? 'true' : 'false');
   }
 
+  const cycleBtn = container.querySelector('[data-action="cycle-direction"]');
+  if (cycleBtn) {
+    cycleBtn.textContent = directionShortLabel(state.direction);
+  }
+
   const clipBtn = container.querySelector('[data-action="toggle-clipboard"]');
   if (clipBtn) {
     clipBtn.setAttribute('aria-pressed', state.settings?.clipboard_monitor ? 'true' : 'false');
@@ -197,6 +242,11 @@ export function renderToolbar(container, state, callbacks = {}) {
   if (compactBtn) {
     compactBtn.setAttribute('aria-pressed', state.compactMode ? 'true' : 'false');
     compactBtn.replaceChildren(createIcon(state.compactMode ? 'expand' : 'compact'));
+  }
+
+  const themeBtn = container.querySelector('[data-action="toggle-theme"]');
+  if (themeBtn) {
+    themeBtn.replaceChildren(createIcon(isDarkThemeActive(state) ? 'sun' : 'moon'));
   }
 }
 
@@ -445,7 +495,7 @@ export function renderSheet(container, state, callbacks = {}) {
       )
     );
     const chips = el('div', 'chip-row');
-    for (const sample of ['makan', 'daring', 'abacus', 'a la']) {
+    for (const sample of ['makan', 'daring', 'gabut', 'anytime', 'doomscroll', 'terima kasih']) {
       const chip = el('button', 'word-link', sample);
       chip.type = 'button';
       chip.addEventListener('click', () => callbacks.onSearch?.(sample));
@@ -473,6 +523,24 @@ export function renderSheet(container, state, callbacks = {}) {
       )
     );
 
+    const altLang = response?.alternate_lang_match;
+    const hasAltMatch = altLang === 'id' || altLang === 'en';
+    if (hasAltMatch) {
+      const targetDir = altLang === 'id' ? 'id-en' : 'en-id';
+      const switchLabel =
+        altLang === 'id'
+          ? `Switch to Indonesian → English and view "${missing}"`
+          : `Switch to English → Indonesian and view "${missing}"`;
+      panel.appendChild(
+        createActionButton({
+          label: switchLabel,
+          className: 'btn btn--primary',
+          dataset: { action: 'switch-lang-search' },
+          onClick: () => callbacks.onSwitchAndSearch?.(targetDir, missing),
+        })
+      );
+    }
+
     const suggestions = response?.suggestions || [];
     if (suggestions.length > 0) {
       const sugLabel = el('p', 'field-label', 'Did you mean?');
@@ -488,11 +556,12 @@ export function renderSheet(container, state, callbacks = {}) {
       panel.appendChild(sugRow);
     }
 
+    const hasSecondaryContext = hasAltMatch || suggestions.length > 0;
     panel.appendChild(
       createActionButton({
         label: `Add "${missing}" to custom dictionary`,
         iconName: 'plus',
-        className: 'btn btn--primary',
+        className: hasSecondaryContext ? 'btn' : 'btn btn--primary',
         dataset: { action: 'add-missing-word' },
         onClick: () => callbacks.onAddMissingWord?.(missing),
       })
@@ -658,8 +727,9 @@ export function renderStatusbar(container, state) {
     ? `${state.stats.entries_total.toLocaleString()} entries`
     : 'Offline lexicon ready';
   left.appendChild(el('span', 'status-mono', countText));
-  if (state.stats?.profile) {
-    left.appendChild(el('span', null, `Edition: ${state.stats.profile}`));
+  const edition = state.stats?.edition || state.stats?.profile;
+  if (edition) {
+    left.appendChild(el('span', null, `Edition: ${edition}`));
   }
   container.appendChild(left);
 

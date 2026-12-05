@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../src/state.js';
+import { createMockApi } from '../src/api.js';
 
 function createDeferred() {
   let resolve;
@@ -412,4 +413,60 @@ test('test_diacritic_bookmark_updates_active_entry', async () => {
   const added = await store.toggleBookmark('À LA', 'en');
   assert.equal(added, true);
   assert.equal(store.getState().activeEntry.is_bookmarked, true);
+});
+
+test('test_cycle_direction_and_switch_and_search_updates_store', async () => {
+  const calls = [];
+  const api = makeFakeApi({
+    async searchDictionary(query, direction, recordHistory) {
+      calls.push({ query, direction, recordHistory });
+      return {
+        query,
+        query_norm: query.toLowerCase(),
+        resolved_direction: direction === 'auto' ? 'id-en' : direction,
+        resolved_root: null,
+        exact_entry: null,
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: [],
+        alternate_lang_match: null,
+      };
+    },
+  });
+
+  const store = createStore(api);
+  await store.init();
+  assert.equal(store.getState().direction, 'auto');
+
+  await store.cycleDirection();
+  assert.equal(store.getState().direction, 'en-id');
+
+  await store.cycleDirection();
+  assert.equal(store.getState().direction, 'id-en');
+
+  await store.cycleDirection();
+  assert.equal(store.getState().direction, 'auto');
+
+  await store.switchAndSearch('id-en', 'makan');
+  assert.equal(store.getState().direction, 'id-en');
+  assert.equal(store.getState().query, 'makan');
+  assert.deepEqual(calls.at(-1), { query: 'makan', direction: 'id-en', recordHistory: true });
+});
+
+test('test_mock_api_supports_modern_entries_and_alternate_lang_match', async () => {
+  const api = createMockApi();
+  for (const term of ['anytime', 'daring', 'gabut']) {
+    const res = await api.searchDictionary(term, 'auto', false);
+    assert.ok(res.exact_entry, `mockApi must include ${term}`);
+    assert.equal(res.alternate_lang_match, null);
+  }
+
+  const mismatchId = await api.searchDictionary('makan', 'en-id', false);
+  assert.equal(mismatchId.exact_entry, null);
+  assert.equal(mismatchId.alternate_lang_match, 'id');
+
+  const mismatchEn = await api.searchDictionary('anytime', 'id-en', false);
+  assert.equal(mismatchEn.exact_entry, null);
+  assert.equal(mismatchEn.alternate_lang_match, 'en');
 });

@@ -77,6 +77,27 @@ async function bootstrap() {
     onSetDirection(dir) {
       store.setDirection(dir);
     },
+    onCycleDirection() {
+      store.cycleDirection();
+    },
+    onSwitchAndSearch(dir, query) {
+      clearTimeout(debounceTimer);
+      const input = document.getElementById('search-input');
+      if (input && query) input.value = query;
+      store.switchAndSearch(dir, query);
+    },
+    onToggleTheme() {
+      const current = store.getState().settings?.theme || 'system';
+      const isDark =
+        current === 'dark' ||
+        (current !== 'light' &&
+          (document.documentElement.dataset.mode === 'dark' ||
+            (document.documentElement.dataset.mode !== 'light' &&
+              window.matchMedia?.('(prefers-color-scheme: dark)')?.matches)));
+      const next = isDark ? 'light' : 'dark';
+      applyThemeMode(next);
+      store.updateSettings({ theme: next }).catch(() => {});
+    },
     onToggleCompact() {
       store.toggleCompact().catch(() => {});
     },

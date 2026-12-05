@@ -231,6 +231,27 @@ export function createStore(api) {
       return null;
     },
 
+    async cycleDirection() {
+      const order = ['auto', 'en-id', 'id-en'];
+      const idx = order.indexOf(state.direction);
+      const next = order[(idx + 1) % order.length];
+      return this.setDirection(next);
+    },
+
+    async switchAndSearch(dir, query) {
+      const normalized = ['auto', 'en-id', 'id-en'].includes(dir) ? dir : 'auto';
+      setState({
+        direction: normalized,
+        settings: { ...state.settings, direction: normalized },
+      });
+      api.updateSettings({ ...state.settings, direction: normalized }).catch(() => {});
+      const nextQuery = query != null ? String(query) : state.query;
+      if (nextQuery.trim()) {
+        return this.runSearch(nextQuery, { recordHistory: true });
+      }
+      return null;
+    },
+
     async toggleCompact(forceValue) {
       const next = typeof forceValue === 'boolean' ? forceValue : !state.compactMode;
       const prev = state.compactMode;
