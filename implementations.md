@@ -162,9 +162,9 @@ Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -
 ### 4.3 User Store, Clipboard Watcher, Updater & Tauri IPC (`user_store.rs`, `clipboard.rs`, `updater.rs`, `lib.rs`)
 - **Guarded Clipboard Monitor (`clipboard.rs`):** Message-only Win32 `WM_CLIPBOARDUPDATE` listener with URL/path/UUID/code/multi-line/max-len filters (`<= 64` chars, `<= 4` words, excludes URLs/tokens/paragraphs) emitting `clipboard-lookup`.
 - **Safe Dataset Updater (`updater.rs`):** Enforces HTTPS/HTTP validation, safe redirect limits, manifest size caps, gzip decompression, SHA-256 verification before swap, SQLite `validate_core_db`, Windows-safe file replacement via `reload_core_db`, and atomic swap to `core-override.db`.
-- **Window & Tray (`lib.rs`):** Single-instance focus restoration, configurable global shortcut (`Ctrl+Alt+D`), layered Win32 window opacity (`0.35..=1.0`), tray menu (`Show / Hide KataBridge`, `Compact Mode`, `Toggle Clipboard Monitor`, `Quit`), and Compact Mode geometry (`480x360`, min `380x260`, always-on-top while saving/restoring `full_bounds`).
-- **19 Exposed Tauri Commands:**
-  `search_dictionary`, `get_entry`, `get_settings`, `update_settings`, `set_compact_mode`, `set_clipboard_monitor`, `hide_to_tray`, `list_history`, `clear_history`, `toggle_bookmark`, `list_bookmarks`, `list_custom_words`, `save_custom_word`, `delete_custom_word`, `export_custom_words`, `import_vocab_pack`, `get_dictionary_stats`, `check_dataset_update`, `apply_dataset_update`.
+- **Window & Tray (`lib.rs`):** Centered launch (`1040×700`, min `720×500`), single-instance focus restoration, configurable global shortcut (`Ctrl+Alt+D`), layered Win32 window opacity (`0.35..=1.0`), clipboard monitor enabled by default (`clipboard_monitor: true`), tray menu (`Show / Hide KataBridge`, `Compact Mode`, `Toggle Clipboard Monitor`, `About KataBridge`, `Quit`), `KataBridge.jpg` EXE/NSIS/MSI icons & banners, and Compact Mode geometry (`500×400`, min `400×280`, always-on-top while saving/restoring `full_bounds`).
+- **20 Exposed Tauri Commands:**
+  `search_dictionary`, `get_entry`, `get_settings`, `update_settings`, `set_compact_mode`, `set_clipboard_monitor`, `hide_to_tray`, `list_history`, `clear_history`, `toggle_bookmark`, `list_bookmarks`, `list_custom_words`, `save_custom_word`, `delete_custom_word`, `export_custom_words`, `import_vocab_pack`, `get_dictionary_stats`, `check_dataset_update`, `apply_dataset_update`, `open_external_url`.
 
 ---
 
@@ -176,7 +176,7 @@ Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -
 - **XSS & Focus Integrity:** Every DOM element uses `textContent` and `createElement` (`render.js`, `dialogs.js`, `icons.js`) — zero `innerHTML`. `renderToolbar` skips overwriting `#search-input` while focused, `base.css` forces `[hidden] { display: none !important; }`, and native `<dialog>` frames guard against duplicate `showModal()`.
 
 ### 5.2 Full Mode Layout & KBBI VI Plate
-- **Toolbar:** `KataBridge` wordmark, search input (native WebKit cancel glyph suppressed so only KataBridge's crisp clear button shows), `Auto | En-Id | Id-En` direction group, and icon actions (`Add custom word`, `Clipboard monitor`, `Compact mode`, `Data & updates`, `Theme toggle`, `Settings`).
+- **Toolbar:** `.brand-mark` (`KataBridge` icon + wordmark), search input (native WebKit cancel glyph suppressed so only KataBridge's crisp clear button shows), `Auto | En-Id | Id-En` direction group, and icon actions (`Add custom word`, `Clipboard monitor`, `Compact mode`, `Data & updates`, `Theme toggle`, `Settings`, `About KataBridge`).
 - **Left Index Rail:** 3 tabs (`Index` alphabetical neighbors synced with `ArrowUp`/`ArrowDown`, `Recent` sortable A-Z / Recent + Clear, `Saved` bookmarks).
 - **Printed Lexicon Sheet (`renderSheet`):**
   - Header with headword, IPA, direction pill, and humanized `.sheet-source` (`WordNet, Wiktionary, KBBI VI` instead of raw identifiers), plus `Edit` (for `user` entries), `Save`/`Saved`, and `Copy` (copies target-language primary sense).
@@ -184,11 +184,12 @@ Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -
   - **Indonesian lookups (`lang === 'id'`):** English translations appear first (or KBBI/ID definitions when EN senses are absent), followed by `Arti (Bahasa Indonesia)` prioritizing `KBBI VI`-badged senses.
   - Followed by `Forms`, `Etymology`, `Phrases` table, `Related entries`, and a 4-state empty/error/loading flow (including `alternate_lang_match` one-click direction-switch CTA, "Did you mean?" chips, and `+ Add "<word>" to custom dictionary`).
 
-### 5.3 Compact Mode UX (`[data-compact="true"]`, `480x360`)
-- **Streamlined Toolbar:** Displays search input, `.dir-cycle-btn` (`Auto`/`En-Id`/`Id-En`), Clipboard toggle, Compact/Expand button, and Theme toggle (all sized cleanly at `30–32px` down to `380px` width).
+### 5.3 Compact Mode UX (`[data-compact="true"]`, `500x400`) & About Dialog
+- **Streamlined Toolbar:** Displays search input, `.dir-cycle-btn` (`Auto`/`En-Id`/`Id-En`), Clipboard toggle, Compact/Expand button, and Theme toggle (all sized cleanly at `30–32px` down to `400px` width).
 - **Compact Entry Sheet:** Single-row `.sheet-header` with icon-only `Save`/`Copy`/`Edit` buttons (retaining `title` + `aria-label`), hides `.sheet-subline .tag` / `.sheet-source` clutter while keeping IPA, displays top 2–3 primary senses + 1 KBBI VI term (up to 2 senses) + top 2 phrases above the fold.
 - **Lazy Progressive Disclosure (`details.compact-more`):** Any remaining primary senses, extra KBBI VI terms/senses, separated English definitions, extra Indonesian senses, inflected forms, etymology, or extra phrases render on demand when the user opens **"More definitions and details"**.
 - **Quick-Jump Idle Screen & Micro Footer:** Idle Compact Mode surfaces up to 6 **Recent** and 6 **Saved** clickable chips immediately; the compact `.statusbar` displays copy/clipboard toast notifications on the left and a **`Full mode`** exit link on the right.
+- **About KataBridge & Enhanced Settings (`dialogs.js`):** Toolbar `About KataBridge` button + tray entry open `<dialog id="dialog-about">` with the brand icon, version, author GitHub link (`https://github.com/benedictusrey` via `open_external_url`), MIT license, engine stack, window modes, lexicon stats, keyboard shortcuts, and corpus attributions; Settings organizes options into 3 Almanac sections with toggle switches, live opacity readout, and `Reset defaults`.
 
 ### 5.4 Keyboard Shortcuts
 

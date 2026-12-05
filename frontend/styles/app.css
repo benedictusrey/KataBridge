@@ -1211,6 +1211,21 @@ dialog.almanac-dialog::backdrop {
   color: var(--color-accent);
 }
 
+.about-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-link:hover {
+  color: var(--color-accent-2);
+}
+
+.about-link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 .about-shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

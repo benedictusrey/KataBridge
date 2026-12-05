@@ -674,6 +674,41 @@ fn apply_dataset_update(
     )
 }
 
+pub(crate) fn validate_external_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .ok_or_else(|| "Only https:// URLs are allowed.".to_string())?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() || !host.contains('.') {
+        return Err("URL must include a valid host.".to_string());
+    }
+    if !trimmed.bytes().all(|b| {
+        b.is_ascii_graphic()
+            && !matches!(b, b'"' | b'\'' | b'<' | b'>' | b'\\' | b'^' | b'`' | b'|' | b'&')
+    }) {
+        return Err("URL contains unsupported characters.".to_string());
+    }
+    Ok(trimmed)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let valid = validate_external_url(&url)?;
+    #[cfg(windows)]
+    let status = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", valid])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(valid).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(valid).spawn();
+
+    status
+        .map(|_| ())
+        .map_err(|e| format!("failed to launch browser: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -850,7 +885,26 @@ pub fn run() {
             get_dictionary_stats,
             check_dataset_update,
             apply_dataset_update,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running KataBridge");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn test_validate_external_url() {
+        assert_eq!(
+            validate_external_url("https://github.com/benedictusrey").unwrap(),
+            "https://github.com/benedictusrey"
+        );
+        assert!(validate_external_url("http://github.com/benedictusrey").is_err());
+        assert!(validate_external_url("file:///C:/Windows/System32").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://github.com/foo\"bar").is_err());
+        assert!(validate_external_url("https://github.com/foo bar").is_err());
+    }
 }

@@ -666,14 +666,54 @@ export function createDialogControllers(api, store) {
     brand.appendChild(copy);
     body.appendChild(brand);
 
+    const metaSec = el('section', 'settings-section');
+    metaSec.appendChild(el('h3', 'settings-section-title', 'Project & Author'));
+    const metaTable = el('table', 'stats-table');
+    const metaBody = el('tbody');
+
+    const authorRow = el('tr');
+    authorRow.appendChild(el('td', null, 'GitHub'));
+    const authorCell = el('td', 'num');
+    const githubLink = el('a', 'about-link', 'github.com/benedictusrey');
+    githubLink.href = 'https://github.com/benedictusrey';
+    githubLink.target = '_blank';
+    githubLink.rel = 'noopener noreferrer';
+    githubLink.dataset.action = 'open-github';
+    githubLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      Promise.resolve(api.openExternalUrl?.('https://github.com/benedictusrey')).catch(() => {});
+    });
+    authorCell.appendChild(githubLink);
+    authorRow.appendChild(authorCell);
+    metaBody.appendChild(authorRow);
+
+    for (const [label, val] of [
+      ['License', 'MIT License'],
+      ['Engine', 'Tauri v2 · Rust · SQLite FTS5 · Sastrawi'],
+      ['Window modes', 'Full (1040×700) · Compact (500×400)'],
+    ]) {
+      const tr = el('tr');
+      tr.appendChild(el('td', null, label));
+      tr.appendChild(el('td', 'num', val));
+      metaBody.appendChild(tr);
+    }
+    metaTable.appendChild(metaBody);
+    metaSec.appendChild(metaTable);
+    body.appendChild(metaSec);
+
     if (stats) {
+      const corpusSec = el('section', 'settings-section');
+      corpusSec.appendChild(el('h3', 'settings-section-title', 'Lexicon & Corpus'));
       const table = el('table', 'stats-table');
       const tbody = el('tbody');
       const rows = [
+        ['Edition', stats.edition || stats.profile || 'full'],
         ['Total core entries', stats.entries_total.toLocaleString()],
+        ...(stats.entries_en !== undefined ? [['English entries', stats.entries_en.toLocaleString()]] : []),
+        ...(stats.entries_id !== undefined ? [['Indonesian entries', stats.entries_id.toLocaleString()]] : []),
         ['KBBI VI definitions', (stats.senses_kbbi_v6 || 0).toLocaleString()],
         ['Bilingual phrases', stats.phrases.toLocaleString()],
-        ['Edition', stats.edition || stats.profile || 'full'],
+        ...(stats.forms !== undefined ? [['Inflected forms', stats.forms.toLocaleString()]] : []),
       ];
       for (const [label, val] of rows) {
         const tr = el('tr');
@@ -682,7 +722,8 @@ export function createDialogControllers(api, store) {
         tbody.appendChild(tr);
       }
       table.appendChild(tbody);
-      body.appendChild(table);
+      corpusSec.appendChild(table);
+      body.appendChild(corpusSec);
     }
 
     const shortcutsSec = el('section', 'settings-section');

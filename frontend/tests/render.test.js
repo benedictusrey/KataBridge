@@ -876,6 +876,7 @@ test('test_brand_icon_about_dialog_and_enhanced_settings_reset', async () => {
   aboutBtn.click();
   assert.equal(aboutOpened, 1);
 
+  const externalOpened = [];
   const fakeApi = {
     isTauri: false,
     async getSettings() { return { theme: 'dark', clipboard_monitor: false, opacity: 0.75 }; },
@@ -883,8 +884,9 @@ test('test_brand_icon_about_dialog_and_enhanced_settings_reset', async () => {
     async listHistory() { return []; },
     async listBookmarks() { return []; },
     async listCustomWords() { return []; },
+    async openExternalUrl(url) { externalOpened.push(url); },
     async getDictionaryStats() {
-      return { entries_total: 489099, senses_kbbi_v6: 230054, phrases: 34022, profile: 'full' };
+      return { entries_total: 489099, entries_en: 247611, entries_id: 241488, senses_kbbi_v6: 230054, phrases: 34022, forms: 432118, profile: 'full' };
     },
   };
   const store = createStore(fakeApi);
@@ -896,8 +898,18 @@ test('test_brand_icon_about_dialog_and_enhanced_settings_reset', async () => {
   assert.equal(aboutDlg.open, true);
   assert.match(aboutDlg.textContent, /About KataBridge/);
   assert.match(aboutDlg.textContent, /v1\.0\.0/);
+  assert.match(aboutDlg.textContent, /github\.com\/benedictusrey/);
+  assert.match(aboutDlg.textContent, /MIT License/);
+  assert.match(aboutDlg.textContent, /Tauri v2/);
+  assert.match(aboutDlg.textContent, /1040×700/);
+  assert.match(aboutDlg.textContent, /500×400/);
   assert.match(aboutDlg.textContent, /489,099/);
   assert.ok(aboutDlg.querySelector('.about-icon'), 'About dialog renders KataBridge icon');
+  const ghLink = aboutDlg.querySelector('[data-action="open-github"]');
+  assert.ok(ghLink, 'About dialog includes GitHub profile link');
+  assert.equal(ghLink.href, 'https://github.com/benedictusrey');
+  ghLink.click();
+  assert.deepEqual(externalOpened, ['https://github.com/benedictusrey']);
   aboutDlg.close();
 
   dialogs.openSettingsDialog();

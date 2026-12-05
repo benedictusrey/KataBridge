@@ -6,6 +6,8 @@
 
 Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, compact, and open-source.
 
+Created by [@benedictusrey](https://github.com/benedictusrey).
+
 ## Folder Map
 
 Every directory states its role up front (with internal `README.md` guides in each source folder):
@@ -81,7 +83,7 @@ npx tauri build
 npx tauri build --no-bundle
 ```
 
-The standalone Windows binary is emitted at `src-tauri/target/release/KataBridge.exe` and copied into `outputs/release/` along with the `.msi` (`91.28 MiB`) and NSIS setup (`62.32 MiB`).
+The standalone Windows binary is emitted at `src-tauri/target/release/KataBridge.exe` and copied into `outputs/release/` along with the `.msi` (`91.86 MiB`) and NSIS setup (`62.51 MiB`).
 
 ### 3. Run Verification Suites
 

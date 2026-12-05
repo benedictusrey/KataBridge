@@ -706,6 +706,11 @@ export function createMockApi() {
     async listenEvent() {
       return () => {};
     },
+    async openExternalUrl(url) {
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    },
   };
 }
 
@@ -829,6 +834,9 @@ export function createApi(options = {}) {
     async listenEvent(eventName, handler) {
       const listen = await getListen();
       return listen(eventName, (event) => handler(event.payload));
+    },
+    openExternalUrl(url) {
+      return call('open_external_url', { url });
     },
   };
 }
