@@ -345,3 +345,74 @@ test('test_history_and_bookmark_actions_refresh_lists', async () => {
   await store.clearHistory();
   assert.equal(store.getState().history.length, 0);
 });
+
+test('test_diacritic_bookmark_updates_active_entry', async () => {
+  const normalize = (s) =>
+    s
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '')
+      .trim()
+      .toLowerCase();
+
+  let bookmarks = [];
+  const api = makeFakeApi({
+    async searchDictionary(query, direction) {
+      return {
+        query,
+        query_norm: normalize(query),
+        resolved_direction: direction === 'auto' ? 'en-id' : direction,
+        resolved_root: null,
+        exact_entry: {
+          id: 77,
+          headword: 'à la',
+          headword_norm: 'a la',
+          lang: 'en',
+          ipa: null,
+          etymology: null,
+          source: 'wiktionary',
+          origin: 'core',
+          is_bookmarked: false,
+          senses: [
+            {
+              pos: 'prep',
+              target_lang: 'id',
+              definition: 'ala; menurut gaya',
+              examples: [],
+              synonyms: [],
+              antonyms: [],
+              tags: [],
+              origin: 'core',
+            },
+          ],
+          forms: [],
+        },
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: [],
+      };
+    },
+    async toggleBookmark(headword, lang) {
+      const norm = normalize(headword);
+      const idx = bookmarks.findIndex((b) => b.headword_norm === norm && b.lang === lang);
+      if (idx >= 0) {
+        bookmarks.splice(idx, 1);
+        return false;
+      }
+      bookmarks = [{ headword, headword_norm: norm, lang, created_at: Date.now() }];
+      return true;
+    },
+    async listBookmarks() {
+      return [...bookmarks];
+    },
+  });
+
+  const store = createStore(api);
+  await store.runSearch('À la', { recordHistory: false });
+  assert.equal(store.getState().activeEntry.is_bookmarked, false);
+
+  // Toggling with uppercase/diacritic variant 'À LA' must still match activeEntry.headword_norm === 'a la'
+  const added = await store.toggleBookmark('À LA', 'en');
+  assert.equal(added, true);
+  assert.equal(store.getState().activeEntry.is_bookmarked, true);
+});

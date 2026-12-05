@@ -302,11 +302,16 @@ export function createStore(api) {
       const hw = headword || state.activeEntry?.headword;
       const l = lang || state.activeEntry?.lang;
       if (!hw || !l) return false;
+      const hwNorm = hw
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .trim()
+        .toLowerCase();
       const added = await api.toggleBookmark(hw, l);
       const nextEntry =
         state.activeEntry &&
         (state.activeEntry.headword === hw ||
-          state.activeEntry.headword_norm === hw.trim().toLowerCase()) &&
+          state.activeEntry.headword_norm === hwNorm) &&
         state.activeEntry.lang === l
           ? { ...state.activeEntry, is_bookmarked: added }
           : state.activeEntry;

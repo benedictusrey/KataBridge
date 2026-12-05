@@ -60,11 +60,15 @@ async function bootstrap() {
     },
     onClearSearch() {
       clearTimeout(debounceTimer);
+      const input = document.getElementById('search-input');
+      if (input) input.value = '';
       store.runSearch('');
       focusSearch(false);
     },
     onSearch(query) {
       clearTimeout(debounceTimer);
+      const input = document.getElementById('search-input');
+      if (input) input.value = query || '';
       store.runSearch(query, { recordHistory: true });
     },
     onSelectEntry(id, origin) {
@@ -202,6 +206,9 @@ async function bootstrap() {
   await Promise.allSettled([
     api.listenEvent('clipboard-lookup', (candidate) => {
       if (typeof candidate === 'string' && candidate.trim()) {
+        clearTimeout(debounceTimer);
+        const input = document.getElementById('search-input');
+        if (input) input.value = candidate;
         store.runSearch(candidate, { recordHistory: true });
       }
     }),

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderApp, renderSheet, renderToolbar } from '../src/render.js';
+import { createDialogControllers } from '../src/dialogs.js';
+import { createStore } from '../src/state.js';
 
 function createDom() {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>');
@@ -273,4 +275,121 @@ test('test_render_toolbar_preserves_focused_input_value', () => {
   input.blur();
   renderToolbar(toolbar, baseState({ query: 'daring' }), {});
   assert.equal(input.value, 'daring');
+});
+
+test('test_dialogs_guard_open_showModal_and_clamp_settings', async () => {
+  const dom = new JSDOM(
+    '<!doctype html><html><body><div id="app"></div>' +
+      '<dialog id="dialog-custom-word"></dialog>' +
+      '<dialog id="dialog-settings"></dialog>' +
+      '<dialog id="dialog-data"></dialog>' +
+      '</body></html>'
+  );
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+
+  let showModalCalls = 0;
+  for (const dlg of dom.window.document.querySelectorAll('dialog')) {
+    dlg.showModal = function showModal() {
+      if (this.open) {
+        const err = new Error('Failed to execute showModal on HTMLDialogElement: The dialog is already open.');
+        err.name = 'InvalidStateError';
+        throw err;
+      }
+      showModalCalls += 1;
+      this.open = true;
+    };
+    dlg.close = function close() {
+      this.open = false;
+    };
+  }
+
+  let lastSavedSettings = null;
+  const fakeApi = {
+    isTauri: false,
+    async getSettings() {
+      return {
+        theme: 'system',
+        direction: 'auto',
+        compact_mode: false,
+        always_on_top: false,
+        opacity: 1.0,
+        clipboard_monitor: false,
+        auto_strip_non_alnum: true,
+        show_phrases: true,
+        show_contains: true,
+        show_id_monolingual: true,
+        words_before: 2,
+        words_after: 8,
+        max_contains: 10,
+        max_history: 30,
+        global_shortcut: 'Ctrl+Alt+D',
+        update_manifest_url: '',
+      };
+    },
+    async updateSettings(next) {
+      lastSavedSettings = { ...next };
+      return lastSavedSettings;
+    },
+    async listHistory() { return []; },
+    async listBookmarks() { return []; },
+    async listCustomWords() {
+      return [
+        {
+          id: 7,
+          headword: 'sandiwara',
+          headword_norm: 'sandiwara',
+          lang: 'id',
+          ipa: null,
+          pos: 'noun',
+          target_lang: 'en',
+          definition: 'stage play',
+          examples: [],
+          tags: [],
+          updated_at: 1000,
+        },
+      ];
+    },
+    async getDictionaryStats() { return null; },
+  };
+
+  const store = createStore(fakeApi);
+  await store.init();
+  const dialogs = createDialogControllers(fakeApi, store);
+
+  // Open custom word dialog, then click Edit inside the already-open dialog
+  dialogs.openCustomWordDialog();
+  const customDlg = dom.window.document.getElementById('dialog-custom-word');
+  assert.equal(customDlg.open, true);
+  assert.equal(showModalCalls, 1);
+
+  const editBtn = [...customDlg.querySelectorAll('button')].find((b) => b.textContent === 'Edit');
+  assert.ok(editBtn, 'Edit button exists inside custom words list');
+  editBtn.click();
+  assert.equal(customDlg.open, true);
+  assert.equal(showModalCalls, 1, 'showModal must not be called again while dialog is already open');
+  assert.equal(customDlg.querySelector('#cw-headword').value, 'sandiwara');
+  customDlg.close();
+
+  // Open settings dialog and save out-of-range / negative values
+  dialogs.openSettingsDialog();
+  const settingsDlg = dom.window.document.getElementById('dialog-settings');
+  assert.equal(settingsDlg.open, true);
+  settingsDlg.querySelector('#set-opacity').value = '0.1';
+  settingsDlg.querySelector('#set-words-before').value = '-5';
+  settingsDlg.querySelector('#set-words-after').value = '999';
+  settingsDlg.querySelector('#set-max-contains').value = '-2';
+  settingsDlg.querySelector('#set-max-history').value = '500';
+
+  const saveBtn = [...settingsDlg.querySelectorAll('button')].find((b) => b.textContent === 'Save settings');
+  assert.ok(saveBtn);
+  saveBtn.click();
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.ok(lastSavedSettings, 'updateSettings must have been called');
+  assert.equal(lastSavedSettings.opacity, 0.5);
+  assert.equal(lastSavedSettings.words_before, 0);
+  assert.equal(lastSavedSettings.words_after, 50);
+  assert.equal(lastSavedSettings.max_contains, 0);
+  assert.equal(lastSavedSettings.max_history, 200);
 });
