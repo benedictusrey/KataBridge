@@ -419,6 +419,7 @@ export function createDialogControllers(api, store) {
         ['Indonesian entries', stats.entries_id.toLocaleString()],
         ['Total senses', stats.senses_total.toLocaleString()],
         ['Indonesian monolingual senses', stats.senses_id_mono.toLocaleString()],
+        ['KBBI VI definitions', (stats.senses_kbbi_v6 || 0).toLocaleString()],
         ['Inflected forms', stats.forms.toLocaleString()],
         ['Bilingual phrases', stats.phrases.toLocaleString()],
         ['Custom entries', stats.user_entries.toLocaleString()],

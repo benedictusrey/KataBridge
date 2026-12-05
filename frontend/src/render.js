@@ -364,17 +364,32 @@ export function renderSidebar(container, state, callbacks = {}) {
   container.appendChild(body);
 }
 
-function renderSenseList(senses, { itemClass = 'sense-item', showMeta = true, showExamples = true, showLinks = true, callbacks = {} }) {
-  const ol = el('ol', 'sense-list');
+function renderSenseList(
+  senses,
+  {
+    listClass = 'sense-list',
+    itemClass = 'sense-item',
+    showMeta = true,
+    showExamples = true,
+    showLinks = true,
+    showSourceBadge = true,
+    callbacks = {},
+  }
+) {
+  const ol = el('ol', listClass);
   senses.forEach((sense, idx) => {
     const li = el('li', itemClass);
     li.appendChild(el('span', 'sense-num', `${idx + 1}.`));
 
     const body = el('div', 'sense-body');
-    if (showMeta && (sense.pos || (sense.tags && sense.tags.length > 0))) {
+    const hasKbbiBadge = showSourceBadge && sense.source === 'kbbi_v6';
+    if (showMeta && (sense.pos || hasKbbiBadge || (sense.tags && sense.tags.length > 0))) {
       const meta = el('div', 'sense-meta');
       if (sense.pos) {
         meta.appendChild(el('span', 'sense-pos', expandPos(sense.pos)));
+      }
+      if (hasKbbiBadge) {
+        meta.appendChild(el('span', 'kbbi-badge', 'KBBI VI'));
       }
       for (const tag of sense.tags || []) {
         meta.appendChild(el('span', 'tag', tag));
@@ -626,10 +641,68 @@ export function renderSheet(container, state, callbacks = {}) {
       sheet.appendChild(el('div', 'stem-notice', `Showing root: ${response.resolved_root}`));
     }
 
+function renderKbbiPlate(explanations, { compact = false, callbacks = {} }) {
+  const section = el('section', 'kbbi-plate');
+  const hasKbbiSource = explanations.some((item) => item?.source === 'kbbi_v6');
+  const headingText = hasKbbiSource
+    ? 'Penjelasan Bahasa Indonesia (KBBI VI)'
+    : 'Penjelasan Bahasa Indonesia';
+  section.setAttribute('aria-label', headingText);
+  section.appendChild(el('h2', 'kbbi-plate-title', headingText));
+
+  const visibleItems = compact ? explanations.slice(0, 1) : explanations;
+  for (const item of visibleItems) {
+    const group = el('div', 'kbbi-group');
+    const termHead = el('div', 'kbbi-term-head');
+    const targetQuery = item?.headword || item?.term || '';
+    const termBtn = el('button', 'kbbi-term-btn', targetQuery);
+    termBtn.type = 'button';
+    if (targetQuery) {
+      termBtn.addEventListener('click', () => callbacks.onSearch?.(targetQuery));
+    }
+    termHead.appendChild(termBtn);
+    if (item?.ipa) {
+      termHead.appendChild(el('span', 'ipa', item.ipa));
+    }
+    if (item?.source === 'kbbi_v6') {
+      termHead.appendChild(el('span', 'kbbi-badge', 'KBBI VI'));
+    }
+    group.appendChild(termHead);
+
+    const senses = Array.isArray(item?.senses) ? item.senses : [];
+    const visibleSenses = compact ? senses.slice(0, 2) : senses;
+    if (visibleSenses.length > 0) {
+      group.appendChild(
+        renderSenseList(visibleSenses, {
+          listClass: 'sense-list kbbi-sense-list',
+          itemClass: 'mono-sense-item',
+          showMeta: true,
+          showExamples: !compact,
+          showLinks: false,
+          showSourceBadge: false,
+          callbacks,
+        })
+      );
+    }
+    section.appendChild(group);
+  }
+
+  return section;
+}
+
     const showIdMono = state.settings?.show_id_monolingual !== false;
     const isIdEntry = entry.lang === 'id';
+    const isEnEntry = entry.lang === 'en';
+    const idTranslations = isEnEntry
+      ? entry.senses.filter((s) => s.target_lang === 'id')
+      : [];
+    const enDefinitions = isEnEntry
+      ? entry.senses.filter((s) => s.target_lang === 'en')
+      : [];
     const primarySenses = isIdEntry
       ? entry.senses.filter((s) => s.target_lang !== 'id')
+      : idTranslations.length > 0
+      ? idTranslations
       : entry.senses;
     const idMonoSenses = isIdEntry
       ? entry.senses.filter((s) => s.target_lang === 'id')
@@ -637,7 +710,12 @@ export function renderSheet(container, state, callbacks = {}) {
 
     const mainListSource = primarySenses.length > 0 ? primarySenses : entry.senses;
     const compact = Boolean(state.compactMode);
-    const displayedPrimary = compact ? mainListSource.slice(0, 3) : mainListSource;
+    const primaryLimit = compact
+      ? isEnEntry && idTranslations.length > 0
+        ? 2
+        : 3
+      : mainListSource.length;
+    const displayedPrimary = mainListSource.slice(0, primaryLimit);
 
     if (displayedPrimary.length > 0) {
       sheet.appendChild(
@@ -650,7 +728,29 @@ export function renderSheet(container, state, callbacks = {}) {
       );
     }
 
-    if (showIdMono && idMonoSenses.length > 0 && (primarySenses.length > 0 || idMonoSenses.length > 0)) {
+    if (isEnEntry) {
+      const kbbiList = Array.isArray(entry.kbbi_explanations) ? entry.kbbi_explanations : [];
+      const hasKbbiPlate = showIdMono && kbbiList.length > 0;
+      if (hasKbbiPlate) {
+        sheet.appendChild(renderKbbiPlate(kbbiList, { compact, callbacks }));
+      }
+      if (idTranslations.length > 0 && enDefinitions.length > 0 && (!compact || !hasKbbiPlate)) {
+        const enSection = el('section', 'en-defs-section');
+        enSection.appendChild(el('h2', 'section-heading', 'English definitions'));
+        const displayedEnDefs = compact ? enDefinitions.slice(0, 2) : enDefinitions;
+        enSection.appendChild(
+          renderSenseList(displayedEnDefs, {
+            showMeta: true,
+            showExamples: !compact,
+            showLinks: !compact,
+            callbacks,
+          })
+        );
+        sheet.appendChild(enSection);
+      }
+    }
+
+    if (showIdMono && idMonoSenses.length > 0) {
       const monoBlock = el('section', 'id-mono-block');
       monoBlock.appendChild(el('h2', 'id-mono-title', 'Arti (Bahasa Indonesia)'));
       const monoToRender = compact ? idMonoSenses.slice(0, 1) : idMonoSenses;

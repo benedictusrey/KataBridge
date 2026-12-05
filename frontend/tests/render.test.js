@@ -591,3 +591,169 @@ test('test_zero_kamus_strings_in_frontend', () => {
     assert.equal(/kamus/i.test(content), false, `Found forbidden "kamus" reference in ${file}`);
   }
 });
+
+test('test_en_entry_renders_kbbi_v6_plate_and_separates_english_defs', () => {
+  const dom = createDom();
+  const sheetHost = dom.window.document.createElement('section');
+  const searched = [];
+  const xssSnippet = '<img src=x onerror=alert(1)>';
+
+  const enEntry = {
+    id: 42,
+    headword: 'anytime',
+    headword_norm: 'anytime',
+    lang: 'en',
+    ipa: '/ˈɛn.i.taɪm/',
+    etymology: 'From any + time.',
+    source: 'enwiktionary',
+    origin: 'core',
+    is_bookmarked: false,
+    senses: [
+      {
+        pos: 'adv',
+        target_lang: 'id',
+        definition: 'kapan saja; sewaktu-waktu',
+        examples: ['Drop by anytime.'],
+        synonyms: ['whenever'],
+        antonyms: [],
+        tags: [],
+        origin: 'core',
+        source: 'enwiktionary',
+      },
+      {
+        pos: 'adv',
+        target_lang: 'en',
+        definition: 'at any time; whenever',
+        examples: ['Call me anytime you need help.'],
+        synonyms: [],
+        antonyms: [],
+        tags: [],
+        origin: 'core',
+        source: 'enwiktionary',
+      },
+    ],
+    forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: `pada suatu waktu; kapan saja ${xssSnippet}`,
+            examples: ['Sewaktu-waktu dapat berubah.'],
+            tags: ['cak'],
+            source: 'kbbi_v6',
+          },
+          {
+            pos: 'adv',
+            definition: 'arti kedua KBBI VI',
+            examples: [],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+          {
+            pos: 'adv',
+            definition: 'arti ketiga tersembunyi di compact mode',
+            examples: [],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+      {
+        term: 'kapan',
+        headword: 'kapan',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'pron',
+            definition: 'kata tanya untuk menanyakan waktu',
+            examples: [],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
+  };
+
+  renderSheet(
+    sheetHost,
+    baseState({
+      query: 'anytime',
+      status: 'ready',
+      response: {
+        query: 'anytime',
+        query_norm: 'anytime',
+        resolved_direction: 'en-id',
+        resolved_root: null,
+        exact_entry: enEntry,
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: [],
+      },
+      activeEntry: enEntry,
+    }),
+    { onSearch: (term) => searched.push(term) }
+  );
+
+  const kbbiPlate = sheetHost.querySelector('.kbbi-plate');
+  assert.ok(kbbiPlate, 'EN entry renders .kbbi-plate when kbbi_explanations are present');
+  assert.match(kbbiPlate.textContent, /Penjelasan Bahasa Indonesia \(KBBI VI\)/);
+  assert.ok(kbbiPlate.querySelector('.kbbi-badge')?.textContent === 'KBBI VI');
+  assert.equal(sheetHost.querySelector('img'), null, 'XSS inside KBBI VI definition must not render <img>');
+  assert.ok(kbbiPlate.textContent.includes(xssSnippet), 'XSS string escaped safely as text');
+
+  const kbbiButtons = kbbiPlate.querySelectorAll('.kbbi-term-btn');
+  assert.equal(kbbiButtons.length, 2, 'full mode shows all hydrated KBBI groups');
+  kbbiButtons[0].click();
+  assert.deepEqual(searched, ['sewaktu-waktu'], 'clicking KBBI term button triggers search');
+
+  const enSection = sheetHost.querySelector('.en-defs-section');
+  assert.ok(enSection, 'English monolingual definitions are separated into .en-defs-section');
+  assert.match(enSection.textContent, /English definitions/);
+  assert.match(enSection.textContent, /at any time; whenever/);
+
+  // Primary translations appear before .kbbi-plate, which appears before .en-defs-section
+  const htmlOrder = sheetHost.innerHTML;
+  assert.ok(
+    htmlOrder.indexOf('kapan saja; sewaktu-waktu') < htmlOrder.indexOf('kbbi-plate') &&
+      htmlOrder.indexOf('kbbi-plate') < htmlOrder.indexOf('en-defs-section'),
+    'sheet order: ID translations -> KBBI VI plate -> English definitions'
+  );
+
+  // Compact mode caps KBBI plate to 1 term, 2 senses, and hides .en-defs-section
+  renderSheet(
+    sheetHost,
+    baseState({
+      query: 'anytime',
+      status: 'ready',
+      compactMode: true,
+      response: {
+        query: 'anytime',
+        query_norm: 'anytime',
+        resolved_direction: 'en-id',
+        resolved_root: null,
+        exact_entry: enEntry,
+        neighbors: [],
+        phrases: [],
+        contains: [],
+        suggestions: [],
+      },
+      activeEntry: enEntry,
+    }),
+    {}
+  );
+  assert.equal(sheetHost.querySelectorAll('.kbbi-group').length, 1, 'compact mode shows 1 KBBI group');
+  assert.equal(
+    sheetHost.querySelectorAll('.kbbi-sense-list .mono-sense-item').length,
+    2,
+    'compact mode caps KBBI senses to 2'
+  );
+  assert.equal(sheetHost.querySelector('.en-defs-section'), null, 'compact mode hides English defs when KBBI VI plate is shown');
+});

@@ -48,6 +48,23 @@ const MOCK_ENTRIES = [
       },
     ],
     forms: [{ form: 'abacuses', label: 'plural' }, { form: 'abaci', label: 'plural' }],
+    kbbi_explanations: [
+      {
+        term: 'sempoa',
+        headword: 'sempoa',
+        ipa: '/səm.po.a/',
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'noun',
+            definition: 'alat untuk menghitung yang berupa bingkai berisi deretan manik-manik yang dapat digeser-geserkan',
+            examples: ['Pedagang itu masih terampil menggunakan sempoa.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 2,
@@ -71,6 +88,23 @@ const MOCK_ENTRIES = [
       },
     ],
     forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: 'pada suatu waktu; barang waktu; kapan saja',
+            examples: ['Anda dapat berkunjung sewaktu-waktu tanpa janji terlebih dahulu.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 3,
@@ -101,9 +135,27 @@ const MOCK_ENTRIES = [
         antonyms: ['luring'],
         tags: [],
         origin: 'core',
+        source: 'kbbi_v6',
       },
     ],
     forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: 'pada suatu waktu; barang waktu; kapan saja',
+            examples: ['Anda dapat berkunjung sewaktu-waktu tanpa janji terlebih dahulu.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 4,
@@ -177,6 +229,7 @@ const MOCK_ENTRIES = [
         antonyms: [],
         tags: [],
         origin: 'core',
+        source: 'kbbi_v6',
       },
     ],
     forms: [
@@ -217,6 +270,23 @@ const MOCK_ENTRIES = [
       },
     ],
     forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: 'pada suatu waktu; barang waktu; kapan saja',
+            examples: ['Anda dapat berkunjung sewaktu-waktu tanpa janji terlebih dahulu.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 7,
@@ -240,6 +310,23 @@ const MOCK_ENTRIES = [
       },
     ],
     forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: 'pada suatu waktu; barang waktu; kapan saja',
+            examples: ['Anda dapat berkunjung sewaktu-waktu tanpa janji terlebih dahulu.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 8,
@@ -296,6 +383,23 @@ const MOCK_ENTRIES = [
       },
     ],
     forms: [],
+    kbbi_explanations: [
+      {
+        term: 'sewaktu-waktu',
+        headword: 'sewaktu-waktu',
+        ipa: null,
+        source: 'kbbi_v6',
+        senses: [
+          {
+            pos: 'adv',
+            definition: 'pada suatu waktu; barang waktu; kapan saja',
+            examples: ['Anda dapat berkunjung sewaktu-waktu tanpa janji terlebih dahulu.'],
+            tags: [],
+            source: 'kbbi_v6',
+          },
+        ],
+      },
+    ],
   },
 ];
 
@@ -565,12 +669,13 @@ export function createMockApi() {
         entries_id: MOCK_ENTRIES.filter((e) => e.lang === 'id').length,
         senses_total: MOCK_ENTRIES.reduce((acc, e) => acc + e.senses.length, 0),
         senses_id_mono: 3,
+        senses_kbbi_v6: 230054,
         forms: 5,
         phrases: MOCK_PHRASES.length,
         spell_lexicon: MOCK_ENTRIES.length,
         build_date: '2026-12-05',
         profile: 'preview',
-        licenses_summary: 'App MIT · Lexicon CC-BY-SA 4.0 (Wiktionary, Wordnet Bahasa, Sastrawi)',
+        licenses_summary: 'App MIT · Lexicon CC-BY-SA 4.0 (Wiktionary, Wordnet Bahasa, Sastrawi) + KBBI VI (Kemendikdasmen RI)',
         user_entries: customWords.length,
         imported_entries: 0,
         imported_phrases: 0,
