@@ -2,6 +2,7 @@ pub mod db;
 pub mod kamus2_import;
 pub mod morphology;
 pub mod search;
+pub mod user_store;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
