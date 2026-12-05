@@ -1,0 +1,233 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    name: Prepare release draft
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - name: Ensure draft release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "${GITHUB_SHA}" --title "KataBridge $TAG" --notes-file RELEASE_NOTES.md
+          fi
+
+  build:
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            name: macOS (Universal)
+            rust_targets: "aarch64-apple-darwin x86_64-apple-darwin"
+          - platform: ubuntu-22.04
+            name: Linux (x64)
+            rust_targets: "x86_64-unknown-linux-gnu"
+    runs-on: ${{ matrix.platform }}
+    name: Build · ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Install Linux dependencies
+        if: startsWith(matrix.platform, 'ubuntu-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libgtk-3-dev \
+            libxdo-dev \
+            patchelf \
+            rpm \
+            libfuse2 \
+            file
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          key: ${{ matrix.platform }}-${{ matrix.name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Fetch or build core lexicon database
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p src-tauri/resources outputs
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "katabridge-core.db.gz" --pattern "manifest.json" --dir outputs 2>/dev/null \
+             && [ -s outputs/katabridge-core.db.gz ] && [ -s outputs/manifest.json ]; then
+            echo "Fetched pre-built katabridge-core.db.gz from release $TAG"
+            gzip -d -c outputs/katabridge-core.db.gz > src-tauri/resources/katabridge-core.db
+            python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          expected = json.loads(Path("outputs/manifest.json").read_text(encoding="utf-8"))["sha256"]
+          h = hashlib.sha256()
+          with open("src-tauri/resources/katabridge-core.db", "rb") as fh:
+              for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                  h.update(chunk)
+          actual = h.hexdigest()
+          assert actual == expected, f"SHA-256 mismatch: {actual} != {expected}"
+          print(f"Verified katabridge-core.db SHA-256: {actual}")
+          PY
+            cp src-tauri/resources/katabridge-core.db outputs/katabridge-core.db
+          else
+            echo "Building katabridge-core.db cleanly via pipeline/build_dataset.py --profile full"
+            python3 pipeline/build_dataset.py --profile full
+          fi
+
+      - name: Verify frontend, pipeline, and Rust unit tests
+        run: |
+          python3 -m unittest -v pipeline/tests/test_pipeline.py
+          npm ci
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+
+      - name: Put Homebrew sbin on PATH
+        if: startsWith(matrix.platform, 'macos-')
+        run: echo "$(brew --prefix)/sbin" >> "$GITHUB_PATH"
+
+      - name: Build macOS Universal bundles
+        if: startsWith(matrix.platform, 'macos-')
+        run: |
+          npx tauri build --target universal-apple-darwin
+          mkdir -p dist-release
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist-release/
+          VERSION=$(node -p "require('./package.json').version")
+          tar -czf "dist-release/KataBridge_${VERSION}_universal.app.tar.gz" -C "src-tauri/target/universal-apple-darwin/release/bundle/macos" KataBridge.app
+          ls -lh dist-release/
+
+      - name: Upload macOS release packages
+        if: startsWith(matrix.platform, 'macos-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-packages
+          path: dist-release/*
+          if-no-files-found: error
+
+      - name: Build Linux bundles (.AppImage, .deb, .rpm)
+        if: startsWith(matrix.platform, 'ubuntu-')
+        env:
+          NO_STRIP: "true"
+        run: |
+          npx tauri build
+          mkdir -p dist-release
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
+          cp src-tauri/target/release/bundle/deb/*.deb dist-release/
+          cp src-tauri/target/release/bundle/rpm/*.rpm dist-release/
+          ls -lh dist-release/
+
+      - name: Upload Linux release packages
+        if: startsWith(matrix.platform, 'ubuntu-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish:
+    permissions:
+      contents: write
+    needs: build
+    runs-on: ubuntu-22.04
+    name: Verify packages, checksums, and publish release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Download existing Windows and core assets from draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets || true
+
+      - name: Download macOS packages
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-packages
+          path: release-assets
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: release-assets
+
+      - name: Verify all platform artifacts, compute SHA-256 manifests, and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          cd release-assets
+          rm -f checksums.txt SHA256SUMS.txt
+          for suffix in \
+            '*_x64-setup.exe' \
+            '*_x64_en-US.msi' \
+            '*_x64_portable.zip' \
+            '*_universal.dmg' \
+            '*_universal.app.tar.gz' \
+            '*_amd64.AppImage' \
+            '*_amd64.deb' \
+            '*.rpm' \
+            'katabridge-core.db.gz' \
+            'manifest.json'; do
+            compgen -G "$suffix" > /dev/null || { echo "Missing required release artifact matching: $suffix"; exit 1; }
+          done
+          find . -maxdepth 1 -type f -printf '%f\0' | sort -z | xargs -0 sha256sum > ../checksums.txt
+          cd ..
+          cp checksums.txt SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            release-assets/*.dmg \
+            release-assets/*.app.tar.gz \
+            release-assets/*.AppImage \
+            release-assets/*.deb \
+            release-assets/*.rpm \
+            checksums.txt \
+            SHA256SUMS.txt \
+            --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_NOTES.md --draft=false --latest

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Platform Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1D2430?style=flat-square" />
+  <img alt="Platforms Windows macOS and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-1D2430?style=flat-square" />
   <img alt="Built with Rust and Tauri v2" src="https://img.shields.io/badge/engine-Rust%20%2B%20Tauri%20v2-1D2430?style=flat-square" />
   <img alt="489K plus Entries and KBBI VI" src="https://img.shields.io/badge/corpus-489K%2B%20Entries%20%C2%B7%20KBBI%20VI-B3266B?style=flat-square" />
   <img alt="Sub-millisecond SQLite FTS5" src="https://img.shields.io/badge/lookup-Sub--ms%20FTS5-1D2430?style=flat-square" />
@@ -36,7 +36,7 @@ Most dictionary tools either need an active internet connection, slow down insid
 
 ## Quick Start
 
-1. **Install or Extract:** Run `KataBridge_1.0.0_x64-setup.exe` (recommended), `KataBridge_1.0.0_x64_en-US.msi` from [GitHub Releases](https://github.com/benedictusrey/KataBridge/releases), or launch a local build directly from `outputs/release/KataBridge.exe`.
+1. **Download for Your OS:** Grab the Windows installer/portable archive, macOS Universal `.dmg`, or Linux `.AppImage`/`.deb`/`.rpm` from [GitHub Releases](https://github.com/benedictusrey/KataBridge/releases) (or run a local build from `outputs/release/KataBridge.exe`).
 2. **Look Up Anywhere:** Copy a short word or phrase while working (clipboard watch is enabled by default), press `Ctrl+Alt+D` from any app, or type directly into the search bar.
 3. **Switch Modes Anytime:** Press `Ctrl+Shift+M` to toggle between the full two-pane reading workbench (`1040×700`) and the pinned always-on-top Compact lookup bar (`500×400`).
 
@@ -79,17 +79,22 @@ Most dictionary tools either need an active internet connection, slow down insid
 
 ---
 
-## Windows Packages & Release Artifacts
+## Downloads & Supported Platforms
 
-Local release artifacts and SHA-256 verification metadata (`manifest.json`) are staged under `outputs/release/` after `npx tauri build`:
+Pre-built installers, portable archives, and `SHA256SUMS.txt` manifests are published on [GitHub Releases](https://github.com/benedictusrey/KataBridge/releases) (Windows packages are also staged locally in `outputs/release/` after `npx tauri build`):
 
-| Package | Artifact | Size & Notes |
-| --- | --- | --- |
-| **NSIS Installer (Recommended)** | `KataBridge_1.0.0_x64-setup.exe` | `62.51 MiB` · Windows x64 per-user setup with KataBridge icon & branding |
-| **MSI Installer** | `KataBridge_1.0.0_x64_en-US.msi` | `91.86 MiB` · Windows x64 WiX enterprise installer |
-| **Portable Executable + Core DB** | `KataBridge.exe` + `katabridge-core.db` | `15.75 MiB` binary + `275.11 MiB` uncompressed read-only SQLite database |
+| Platform | Package Type | Artifact | Install & Runtime Notes |
+| --- | --- | --- | --- |
+| **Windows 10 / 11 (x64)** | Installer (Recommended) | `KataBridge_1.0.0_x64-setup.exe` | NSIS setup (`62.51 MiB`); installs per-user with Start Menu icons & uninstaller |
+| **Windows 10 / 11 (x64)** | MSI Installer | `KataBridge_1.0.0_x64_en-US.msi` | WiX installer (`91.86 MiB`) for standard Windows deployment |
+| **Windows 10 / 11 (x64)** | Portable ZIP | `KataBridge_1.0.0_x64_portable.zip` | Unzip and run `KataBridge.exe` directly with local `resources/katabridge-core.db` (`275.11 MiB` uncompressed) |
+| **macOS 10.15+ (Universal)** | Disk Image | `KataBridge_1.0.0_universal.dmg` | Supports both Apple Silicon (`arm64`) & Intel (`x86_64`); first run on unsigned builds: **right-click → Open** |
+| **macOS 10.15+ (Universal)** | App Archive | `KataBridge_1.0.0_universal.app.tar.gz` | Direct `.app` tarball; user data stores under `~/Library/Application Support` |
+| **Linux (Universal, x64)** | AppImage | `KataBridge_1.0.0_amd64.AppImage` | Portable distro-agnostic bundle (`chmod +x` then run) |
+| **Linux (Debian / Ubuntu)** | `.deb` Package | `KataBridge_1.0.0_amd64.deb` | `sudo apt install ./KataBridge_1.0.0_amd64.deb` |
+| **Linux (Fedora / RHEL)** | `.rpm` Package | `KataBridge-1.0.0-1.x86_64.rpm` | `sudo dnf install ./KataBridge-1.0.0-1.x86_64.rpm` |
 
-> Why are installers smaller than the `275.11 MiB` portable database? Both NSIS (LZMA) and MSI (CAB) compress the repetitive SQLite text/FTS5 pages tightly during packaging and unpack `katabridge-core.db` locally on install.
+> Why are Windows/macOS/Linux installers smaller than the `275.11 MiB` core SQLite file? Installer formats compress repetitive FTS5 index pages during packaging and unpack `katabridge-core.db` on install. Note: automatic Win32 clipboard monitoring is currently Windows-only; macOS and Linux builds launch with full search, shortcuts, tray, themes, and custom packs.
 
 ---
 

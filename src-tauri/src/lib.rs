@@ -89,6 +89,16 @@ fn resolve_bundled_core_path(app: &AppHandle) -> PathBuf {
         }
     }
     if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let bundled_sibling = exe_dir.join("resources").join("katabridge-core.db");
+            if bundled_sibling.is_file() {
+                return bundled_sibling;
+            }
+            let direct_sibling = exe_dir.join("katabridge-core.db");
+            if direct_sibling.is_file() {
+                return direct_sibling;
+            }
+        }
         for ancestor in exe.ancestors() {
             let out_db = ancestor.join("outputs").join("katabridge-core.db");
             if out_db.is_file() {

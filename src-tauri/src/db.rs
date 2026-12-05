@@ -43,6 +43,15 @@ fn is_dir_writable(dir: &Path) -> bool {
     }
 }
 
+/// Return true when `path` lives inside a macOS `.app` bundle (where sidecar `data/` writes fail or break codesigning).
+fn is_inside_macos_app_bundle(path: &Path) -> bool {
+    path.components().any(|c| {
+        c.as_os_str()
+            .to_str()
+            .is_some_and(|s| s.ends_with(".app"))
+    })
+}
+
 /// Collect candidate base directories (ordered by priority) for a local `data/` directory.
 fn local_base_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
@@ -60,7 +69,7 @@ fn local_base_candidates() -> Vec<PathBuf> {
                         break;
                     }
                 }
-            } else {
+            } else if !is_inside_macos_app_bundle(exe_dir) {
                 candidates.push(exe_dir.to_path_buf());
             }
         }
@@ -521,5 +530,15 @@ mod tests {
 
         drop(handles);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_macos_app_bundle_excluded_from_local_candidates() {
+        assert!(is_inside_macos_app_bundle(Path::new(
+            "/Applications/KataBridge.app/Contents/MacOS"
+        )));
+        assert!(!is_inside_macos_app_bundle(Path::new(
+            r"D:\Portable\KataBridge-portable"
+        )));
     }
 }
