@@ -882,6 +882,70 @@ class TestPipeline(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_enwiktionary_prunes_obscure_monolingual_noise_keeps_living_vocab(self) -> None:
+        conn = self._new_db()
+        try:
+            enwikt_lines = [
+                # Obscure chemical stub: no id_translations, not in core_en_set, no IPA, 1 sense -> pruned
+                json.dumps(
+                    {
+                        "word": "arzoxifene",
+                        "lang_code": "en",
+                        "pos": "noun",
+                        "senses": [{"glosses": ["A particular selective estrogen receptor modulator."]}],
+                    }
+                ),
+                # Multiword archaic proverb without translation -> pruned
+                json.dumps(
+                    {
+                        "word": "as a dog returns to his vomit",
+                        "lang_code": "en",
+                        "pos": "phrase",
+                        "senses": [{"glosses": ["People repeat their foolishness."]}],
+                    }
+                ),
+                # Modern slang 2-word phrase without IPA/translation -> KEPT via slang tag
+                json.dumps(
+                    {
+                        "word": "no cap",
+                        "lang_code": "en",
+                        "pos": "adv",
+                        "senses": [{"glosses": ["no lie; for real"], "tags": ["slang"]}],
+                    }
+                ),
+                # Single-sense word with IPA and not archaic -> KEPT via IPA
+                json.dumps(
+                    {
+                        "word": "fomo",
+                        "lang_code": "en",
+                        "pos": "noun",
+                        "sounds": [{"ipa": "/ˈfoʊmoʊ/"}],
+                        "senses": [{"glosses": ["fear of missing out"]}],
+                    }
+                ),
+                # Word present in outparse core_en_set even without IPA/slang -> KEPT
+                json.dumps(
+                    {
+                        "word": "algorithm",
+                        "lang_code": "en",
+                        "pos": "noun",
+                        "senses": [{"glosses": ["a step-by-step procedure"]}],
+                    }
+                ),
+            ]
+            build_dataset.ingest_enwiktionary_stream(enwikt_lines, {"algorithm"}, conn)
+            words = {
+                r[0]
+                for r in conn.execute("SELECT headword_norm FROM entries WHERE lang = 'en'").fetchall()
+            }
+            self.assertNotIn("arzoxifene", words)
+            self.assertNotIn("as a dog returns to his vomit", words)
+            self.assertIn("no cap", words)
+            self.assertIn("fomo", words)
+            self.assertIn("algorithm", words)
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

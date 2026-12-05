@@ -58,6 +58,29 @@ _CONTENT_RANGE_TOTAL_RE = re.compile(r"bytes\s+(?:\*|\d+-\d+)/(\d+)", re.IGNOREC
 _CLEAN_EN_GLOSS_RE = re.compile(r"^[A-Za-z][A-Za-z -]*$")
 
 ENWIKT_SKIP_POS = {"character", "symbol", "punct"}
+ENWIKT_CLOSED_POS = {
+    "adv",
+    "conj",
+    "prep",
+    "pron",
+    "det",
+    "intj",
+    "num",
+    "particle",
+    "article",
+}
+ENWIKT_MODERN_KEEP_TAGS = {
+    "slang",
+    "informal",
+    "colloquial",
+    "internet",
+    "neologism",
+    "computing",
+    "texting",
+    "idiom",
+    "african-american vernacular",
+}
+ENWIKT_NOISE_ARCHAIC_TAGS = {"obsolete", "archaic", "historical", "rare", "dated"}
 ENWIKT_MAX_GLOSSES_PER_GROUP = 8
 ENWIKT_MAX_EXAMPLES_PER_SENSE = 2
 _FORM_OF_PREFIXES = (
@@ -671,6 +694,10 @@ def ingest_enwiktionary_stream(
     """Stream-ingest Kaikki English Wiktionary JSONL lines without materializing in memory."""
     group_counts: dict[tuple[int, str, str], int] = {}
     deferred_forms: list[tuple[str, str, str | None]] = []
+    existing_en_norms = {
+        row[0]
+        for row in conn.execute("SELECT headword_norm FROM entries WHERE lang = 'en'")
+    }
     retained = 0
 
     for raw_line in jsonl_iter:
@@ -699,8 +726,8 @@ def ingest_enwiktionary_stream(
         if lang_code == "id":
             ipa = _extract_ipa(obj)
             etymology = _clean_text(obj.get("etymology_text")) or None
-            if etymology and len(etymology) > 180:
-                etymology = etymology[:179].rstrip() + "…"
+            if etymology and len(etymology) > 140:
+                etymology = etymology[:139].rstrip() + "…"
             entry_syns = _extract_word_list(obj.get("synonyms"))[:6]
             entry_ants = _extract_word_list(obj.get("antonyms"))[:6]
 
@@ -826,15 +853,52 @@ def ingest_enwiktionary_stream(
                     deferred_forms.append((word, base_norm, form_label))
             continue
 
-        # Passed retention filter: now extract expensive fields
+        # Curate monolingual-only EN entries so obscure chemicals/archaic stubs do not bloat DB size.
         ipa = _extract_ipa(obj)
-        etymology = _clean_text(obj.get("etymology_text")) or None
-        if etymology and len(etymology) > 180:
-            etymology = etymology[:179].rstrip() + "…"
         entry_syns = _extract_word_list(obj.get("synonyms"))[:6]
+        if not id_translations and word_norm not in core_en_set and word_norm not in existing_en_norms:
+            all_tags_lower: set[str] = set()
+            has_example = False
+            for sense, _ in real_senses:
+                for t in _extract_tags(sense, obj):
+                    all_tags_lower.add(t.lower())
+                if not has_example and _extract_examples(sense, skip_quotations=True, max_len=140):
+                    has_example = True
+            wc = len(word_norm.split())
+            has_modern = bool(all_tags_lower & ENWIKT_MODERN_KEEP_TAGS)
+            is_archaic = bool(all_tags_lower & ENWIKT_NOISE_ARCHAIC_TAGS)
+            forms_cnt = len(obj.get("forms") or [])
+            keep_mono = (
+                (has_modern and wc <= 3 and not ("vulgar" in all_tags_lower and wc >= 3))
+                or (bool(ipa) and wc <= 2 and not is_archaic)
+                or (pos in ENWIKT_CLOSED_POS and wc <= 2 and not is_archaic)
+                or (
+                    wc == 1
+                    and word == word.lower()
+                    and not is_archaic
+                    and (
+                        len(real_senses) >= 2
+                        or forms_cnt >= 2
+                        or has_example
+                        or bool(entry_syns)
+                    )
+                )
+            )
+            if not keep_mono:
+                for base_word, form_label in redirect_targets:
+                    base_norm = normalize_key(base_word)
+                    if base_norm and base_norm != word_norm:
+                        deferred_forms.append((word, base_norm, form_label))
+                continue
+
+        # Passed retention filter: now extract expensive fields
+        etymology = _clean_text(obj.get("etymology_text")) or None
+        if etymology and len(etymology) > 140:
+            etymology = etymology[:139].rstrip() + "…"
         entry_ants = _extract_word_list(obj.get("antonyms"))[:6]
 
         entry_id = upsert_entry(conn, word, "en", ipa, etymology, "enwiktionary")
+        existing_en_norms.add(word_norm)
         for tr_word in id_translations:
             _add_sense_capped(
                 conn,
@@ -862,6 +926,7 @@ def ingest_enwiktionary_stream(
                         source="enwiktionary",
                     )
 
+        mono_ex_cap = ENWIKT_MAX_EXAMPLES_PER_SENSE if id_translations else 1
         for sense, gloss in real_senses:
             _add_sense_capped(
                 conn,
@@ -870,8 +935,8 @@ def ingest_enwiktionary_stream(
                 pos,
                 "en",
                 gloss,
-                examples=_extract_examples(sense, skip_quotations=True, max_len=180)[
-                    :ENWIKT_MAX_EXAMPLES_PER_SENSE
+                examples=_extract_examples(sense, skip_quotations=True, max_len=140)[
+                    :mono_ex_cap
                 ],
                 synonyms=(_extract_word_list(sense.get("synonyms")) + entry_syns)[:6],
                 antonyms=(_extract_word_list(sense.get("antonyms")) + entry_ants)[:6],
@@ -1372,10 +1437,19 @@ def compute_counts(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def finalize_db(conn: sqlite3.Connection, schema_meta: dict) -> dict[str, int]:
-    """Rebuild FTS5 indexes, write meta keys, ANALYZE, and VACUUM."""
+    """Prune zero-sense orphans, rebuild & optimize FTS5 indexes, write meta, ANALYZE, and VACUUM."""
+    conn.commit()
+    conn.execute(
+        "DELETE FROM entries WHERE NOT EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = entries.id)"
+    )
+    conn.execute(
+        "DELETE FROM forms WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = forms.entry_id)"
+    )
     conn.commit()
     conn.execute("INSERT INTO entries_fts(entries_fts) VALUES('rebuild')")
+    conn.execute("INSERT INTO entries_fts(entries_fts) VALUES('optimize')")
     conn.execute("INSERT INTO phrases_fts(phrases_fts) VALUES('rebuild')")
+    conn.execute("INSERT INTO phrases_fts(phrases_fts) VALUES('optimize')")
 
     counts = compute_counts(conn)
     build_date = str(

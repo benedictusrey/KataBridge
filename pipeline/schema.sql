@@ -1,3 +1,4 @@
+PRAGMA page_size = 8192;
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS entries (
@@ -44,7 +45,7 @@ CREATE TABLE IF NOT EXISTS spell_lexicon (
     lang TEXT NOT NULL CHECK(lang IN ('en', 'id')),
     is_root INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(word_norm, lang)
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -52,7 +53,6 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 
 CREATE INDEX IF NOT EXISTS idx_entries_norm_lang ON entries(headword_norm, lang);
-CREATE INDEX IF NOT EXISTS idx_senses_entry ON senses(entry_id);
 CREATE INDEX IF NOT EXISTS idx_senses_entry_target_source ON senses(entry_id, target_lang, source);
 CREATE INDEX IF NOT EXISTS idx_forms_norm ON forms(form_norm);
 CREATE INDEX IF NOT EXISTS idx_forms_entry ON forms(entry_id);
@@ -60,15 +60,19 @@ CREATE INDEX IF NOT EXISTS idx_phrases_norm_id ON phrases(norm_id);
 CREATE INDEX IF NOT EXISTS idx_phrases_norm_en ON phrases(norm_en);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(
-    headword,
+    headword UNINDEXED,
     headword_norm,
     content='entries',
-    content_rowid='id'
+    content_rowid='id',
+    detail=none,
+    columnsize=0
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS phrases_fts USING fts5(
     text_id,
     text_en,
     content='phrases',
-    content_rowid='id'
+    content_rowid='id',
+    detail=none,
+    columnsize=0
 );
