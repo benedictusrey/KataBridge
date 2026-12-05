@@ -2,7 +2,7 @@
 
 ## Dual-Licensing Statement
 
-- **Application & Pipeline Source Code:** Licensed under the [MIT License](LICENSE) (Copyright 2026 DictIDEN Contributors).
+- **Application & Pipeline Source Code:** Licensed under the [MIT License](../LICENSE) (Copyright 2026 DictIDEN Contributors).
 - **Compiled Lexicon (`dictiden-core.db`) & `pipeline/` Output:** Licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)** due to ShareAlike obligations from upstream lexical datasets.
 
 ## Upstream Dataset Attributions

@@ -40,10 +40,10 @@ cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
 
 ## Contributing Vocabulary Packs (`community-packs/`)
 
-You can contribute modern terms, domain glossaries, or bilingual corrections as `.jsonl` or `.tsv` packs under [`community-packs/`](community-packs/README.md):
+You can contribute modern terms, domain glossaries, or bilingual corrections as `.jsonl` or `.tsv` packs under [`community-packs/`](../community-packs/README.md):
 
 1. Create a clearly named pack file in `community-packs/` (for example `community-packs/tech-neologisms.jsonl`).
-2. Follow the exact schema documented in [`community-packs/README.md`](community-packs/README.md) so `import_vocab_pack` can ingest your file directly without modification.
+2. Follow the exact schema documented in [`community-packs/README.md`](../community-packs/README.md) so `import_vocab_pack` can ingest your file directly without modification.
 3. Verify your pack imports cleanly via the **Data → Import vocabulary pack** dialog (or by running the Rust `user_store` tests against it).
 4. Include a short note in your PR describing the source and license of your entries.
 

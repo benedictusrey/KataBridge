@@ -1806,6 +1806,7 @@ def run_build(args: argparse.Namespace) -> int:
     _atomic_copy(staging_db, out_path)
     if sync_path is not None:
         _atomic_copy(staging_db, sync_path)
+    staging_db.unlink(missing_ok=True)
 
     manifest = {
         "schema_version": "1",

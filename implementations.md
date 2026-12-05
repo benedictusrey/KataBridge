@@ -25,7 +25,11 @@ D:\GitHub Projects\DictIDEN\
 ├── community-packs/
 │   ├── modern-id-en-slang.jsonl            # 161 curated EN/ID modern, slang, tech & everyday entries
 │   └── README.md                           # Schema & contribution format for community packs
+├── docs/
+│   ├── CONTRIBUTING.md                     # Setup, tests, vocabulary pack rules & clean-room policy
+│   └── DATA_LICENSES.md                    # Dual licensing & upstream dataset attributions
 ├── frontend/
+│   ├── README.md                           # Folder overview
 │   ├── index.html                          # Shell HTML with early FOUC-free theme script
 │   ├── src/
 │   │   ├── api.js                          # Tauri IPC bridge + offline deterministic createMockApi()
@@ -46,11 +50,13 @@ D:\GitHub Projects\DictIDEN\
 │   ├── manifest.json                       # SHA-256, build timestamp, counts, and source metadata
 │   └── release/                            # Ready-to-ship EXE, NSIS setup, MSI installer & DB copy
 ├── pipeline/
+│   ├── README.md                           # Folder overview
 │   ├── build_dataset.py                    # Reproducible stdlib-only Python ETL pipeline
 │   ├── schema.sql                          # Compacted SQLite schema + FTS5 definitions
 │   ├── sources.json                        # Source registry across fast and full build profiles
 │   └── tests/test_pipeline.py              # 13 ETL unit & end-to-end integration tests
 ├── src-tauri/
+│   ├── README.md                           # Folder overview
 │   ├── capabilities/default.json           # Tauri v2 capability permissions
 │   ├── icons/                              # Windows .ico and PNG icons (32, 128, @2x)
 │   ├── resources/dictiden-core.db          # Bundled copy hashed into Windows installers
@@ -63,12 +69,12 @@ D:\GitHub Projects\DictIDEN\
 │   │   ├── search.rs                       # Bilingual lookup, KBBI VI hydration, FTS5 & fuzzy search
 │   │   ├── updater.rs                      # Redirect/size-guarded manifest & atomic gzip DB updater
 │   │   └── user_store.rs                   # Settings JSON, history, bookmarks, custom words & packs
-│   ├── Cargo.toml / Cargo.lock             # Rust crate dependencies (rusqlite bundled, windows 0.61)
+│   ├── Cargo.lock / Cargo.toml             # Rust crate dependencies (rusqlite bundled, windows 0.61)
 │   └── tauri.conf.json                     # App metadata, Vite build hooks, 880x620 default window
 ├── package.json                            # Vite v8.4.1, @fontsource/*, jsdom, Tauri CLI v2.13.0
 ├── vite.config.js                          # Vite frontend bundler configuration
-├── CONTRIBUTING.md / DATA_LICENSES.md / LICENSE
-└── README.md
+├── implementations.md                      # Technical architecture & verification reference
+├── LICENSE / README.md / Workflow_Plan.md
 ```
 
 ---

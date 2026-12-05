@@ -1,18 +1,33 @@
 # DictIDEN
 
-Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, lightweight, and 100% open-source.
+Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, compact, and open-source.
+
+## Folder Map
+
+Every directory states its role up front (with internal `README.md` guides in each source folder):
+
+| Folder | Tracked | Purpose |
+| :--- | :--- | :--- |
+| [`frontend/`](frontend/README.md) | Yes | Hallmark Almanac UI (`src/`, `styles/`, `tests/`, Vite entrypoint) |
+| [`src-tauri/`](src-tauri/README.md) | Yes | Rust search/morphology backend, SQLite dual-DB layer, Win32 tray & installers |
+| [`pipeline/`](pipeline/README.md) | Yes | Stdlib-only Python ETL builder, schema (`schema.sql`), sources registry & tests |
+| [`community-packs/`](community-packs/README.md) | Yes | Curated `.jsonl` slang, modern, and technical vocab packs (`modern-id-en-slang.jsonl`) |
+| [`docs/`](docs/DATA_LICENSES.md) | Yes | Contributor guide ([CONTRIBUTING.md](docs/CONTRIBUTING.md)) & attributions ([DATA_LICENSES.md](docs/DATA_LICENSES.md)) |
+| `inputs/` | Cached local | Raw downloaded datasets (`inputs/raw/`) |
+| `outputs/` | Release artifacts | Compiled `dictiden-core.db` (`274.98 MiB`), `manifest.json`, and `outputs/release/` EXE/MSI/NSIS |
+| `data/` | Runtime local | Active user database (`user.db`), settings, and optional `core-override.db` |
+| `working/` | Temporary local | Staging directory for ETL builds and progress ledger (`working/sdd/progress.md`) |
+
+See [implementations.md](implementations.md) for the complete architecture, schema, API, and UI reference.
 
 ## Key Features
 
-- **Offline-first dual-database engine**: Read-only `dictiden-core.db` (127,320+ entries, 357,071+ senses in the fast profile; FTS5 prefix & full-text search) paired with a local `user.db` for history, bookmarks, custom words, and imported packs.
-- **Full & Compact modes**: Expandable two-pane almanac view (`880×620`) or compact always-on-top lookup bar (`440×240`).
-- **Light & derived Dark themes**: Paper-ink Hallmark Almanac palette with `system`, `light`, and `dark` mode support.
-- **Bilingual morphology & typo recovery**:
-  - Sastrawi-validated Indonesian affix/stemming analysis (`me-`, `di-`, `ter-`, `ber-`, `pe-`, `-kan`, `-i`, `-an`, `-nya`, and reduplication).
-  - English lemmatization (`-s/-es`, `-ed`, `-ing`, `-er/-est`, irregular stems).
-  - Edit-distance typo suggestions backed by the compiled `spell_lexicon`.
-- **Guarded opt-in clipboard lookup**: Polls clipboard changes only when enabled; rejects URLs, file paths, emails, code tokens, multi-line blocks, pure numbers, and strings longer than 64 characters or 4 words.
-- **Custom dictionary & vocabulary packs**: Add, edit, and export custom entries (`user_entries`), or import community `.jsonl` / `.tsv` vocabulary packs directly into `user.db`.
+- **Offline-first dual-database engine**: Read-only `dictiden-core.db` (**489,099** entries, **1,162,422** senses, **230,054** KBBI VI senses in the compacted `full` profile; `274.98 MiB`) paired with WAL `user.db` for history, bookmarks, custom words, and imported packs.
+- **KBBI VI explanations on English & Indonesian lookups**: English searches show Indonesian translations, authoritative **KBBI Edisi VI** explanations, and separated English definitions cleanly in one sheet.
+- **Full & Compact modes**: Expandable two-pane Almanac workbench (`880×620`) or compact always-on-top lookup bar (`480×360`) with idle Recent/Saved quick chips, copy toast footer, theme toggle, and expandable details (`<details>`).
+- **Light & Dark themes**: OKLCH Almanac paper-ink palette with `system`, `light`, and `dark` mode support.
+- **Bilingual morphology & typo recovery**: Sastrawi root guard + Indonesian/English stemmers, compound space-split resolution, and bounded Levenshtein typo suggestions.
+- **Guarded clipboard monitor & custom packs**: Opt-in Win32 listener filters URLs/paths/tokens/multi-line blocks (`<= 64` chars, `<= 4` words); import `.jsonl` / `.tsv` packs via Data settings.
 
 ## Keyboard Shortcuts
 
@@ -29,15 +44,6 @@ Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**,
 | `Ctrl+Alt+D` | Global hotkey to show window and focus search |
 | Double-click toolbar | Toggle Compact mode (ignoring buttons/inputs) |
 
-## Self-Contained Workspace Layout
-
-All build artifacts, raw source downloads, working files, and runtime user state stay self-contained inside the repository root:
-
-- `inputs/` — Downloaded upstream open datasets (`inputs/raw/`) and optional local vocabulary packs (`inputs/packs/`).
-- `working/` — Intermediate ETL staging databases (`working/staging/`) and development notes.
-- `outputs/` — Compiled `dictiden-core.db`, `manifest.json`, user exports (`outputs/exports/`), and packaged Windows release artifacts (`outputs/release/`).
-- `data/` — Runtime user state (`user.db`, `settings.json`, optional `core-override.db`), overridable via `DICTIDEN_DATA_DIR`.
-
 ## Building from Source
 
 ### Prerequisites
@@ -49,14 +55,17 @@ All build artifacts, raw source downloads, working files, and runtime user state
 ### 1. Rebuild the Core Dictionary Dataset
 
 ```powershell
-# Fast profile (~81 MiB SQLite DB; excludes 2.9 GB enwiktionary stream)
+# Fast profile (excludes 2.9 GB enwiktionary stream)
 python pipeline/build_dataset.py --profile fast
 
-# Full profile (downloads and streams full Kaikki English Wiktionary)
+# Full compacted profile (streams Kaikki EN Wiktionary + KBBI VI + WordNets + packs -> 274.98 MiB)
 python pipeline/build_dataset.py --profile full
+
+# Strictly OSI/CC-BY-SA-only build (excludes KBBI VI)
+python pipeline/build_dataset.py --profile full --no-kbbi
 ```
 
-Both commands write `outputs/dictiden-core.db`, `outputs/manifest.json`, and sync the resource copy to `src-tauri/resources/dictiden-core.db`.
+All builds write `outputs/dictiden-core.db`, `outputs/manifest.json`, and sync the resource copy to `src-tauri/resources/dictiden-core.db`.
 
 ### 2. Install Frontend Dependencies & Build Desktop App
 
@@ -64,11 +73,11 @@ Both commands write `outputs/dictiden-core.db`, `outputs/manifest.json`, and syn
 npm install
 npm run build
 npx tauri build
-# If NSIS/WiX bundlers are unavailable on your machine:
+# Standalone binary only (skips NSIS/WiX bundlers):
 npx tauri build --no-bundle
 ```
 
-The standalone Windows binary is emitted at `src-tauri/target/release/DictIDEN.exe`.
+The standalone Windows binary is emitted at `src-tauri/target/release/DictIDEN.exe` and copied into `outputs/release/` along with the `.msi` (`91.27 MiB`) and NSIS setup (`62.32 MiB`).
 
 ### 3. Run Verification Suites
 
@@ -76,10 +85,10 @@ The standalone Windows binary is emitted at `src-tauri/target/release/DictIDEN.e
 python -m unittest -v pipeline/tests/test_pipeline.py
 npm test
 cargo test --manifest-path src-tauri/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
+cargo test --release --manifest-path src-tauri/Cargo.toml search::tests::test_real_core_db_latency_and_morphology -- --ignored --nocapture
 ```
 
-## Dual Licensing
+## Licensing
 
 - **Application & Pipeline Source Code:** [MIT License](LICENSE).
-- **Compiled Dataset (`dictiden-core.db`) & Pipeline Outputs:** **Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)**. See [DATA_LICENSES.md](DATA_LICENSES.md) for full upstream dataset attributions (Wiktionary/Kaikki.org, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia `indonesian_datasets`, and `outparse/english-dictionary-dataset`).
+- **Compiled Dataset (`dictiden-core.db`) & Pipeline Outputs:** Open-source CC-BY-SA 4.0 / MIT / CC0 datasets paired with KBBI Edisi VI reference corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`). See [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
