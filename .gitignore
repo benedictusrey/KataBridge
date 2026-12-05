@@ -14,7 +14,9 @@ outputs/exports/
 outputs/*.db
 data/
 
-# OS / editor noise
+# OS / editor / Python cache noise
 .DS_Store
 Thumbs.db
 *.log
+__pycache__/
+*.pyc
