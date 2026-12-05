@@ -1,0 +1,44 @@
+name: Dataset Release
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 1 * *"
+
+permissions:
+  contents: write
+
+jobs:
+  build-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run pipeline unit tests
+        run: python -m unittest pipeline/tests/test_pipeline.py
+
+      - name: Build full DictIDEN core dataset
+        run: python pipeline/build_dataset.py --profile full
+
+      - name: Compress core database
+        run: gzip -9 -c outputs/dictiden-core.db > outputs/dictiden-core.db.gz
+
+      - name: Compute release tag
+        id: tag
+        run: echo "tag=dataset-$(date -u +%Y%m%d)-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish dataset release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: DictIDEN Core Dataset (${{ steps.tag.outputs.tag }})
+          generate_release_notes: true
+          files: |
+            outputs/dictiden-core.db.gz
+            outputs/manifest.json

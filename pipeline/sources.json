@@ -1,0 +1,90 @@
+{
+  "schema_version": "1",
+  "sources": [
+    {
+      "id": "idwiktionary",
+      "name": "Kaikki Indonesian Wiktionary",
+      "url": "https://kaikki.org/dictionary/downloads/id/id-extract.jsonl.gz",
+      "local_path": "id-extract.jsonl.gz",
+      "license": "CC-BY-SA-4.0 / GFDL",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "wordnet_bahasa",
+      "name": "Wordnet Bahasa (msa-wordnet-r24)",
+      "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/msa-wordnet-r24/wn-msa-all.tab",
+      "local_path": "wn-msa-all.tab",
+      "license": "MIT",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "wordnet_id_def",
+      "name": "Wordnet Bahasa Indonesian Definitions",
+      "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/msa-wordnet-r24/wn-ind-def.tab",
+      "local_path": "wn-ind-def.tab",
+      "license": "MIT",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "wordnet_en_30",
+      "name": "Princeton WordNet 3.0 (en-wordnet-3_0)",
+      "base_url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/",
+      "files": [
+        {
+          "name": "data.noun",
+          "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/data.noun",
+          "local_path": "en-wordnet-3_0/data.noun"
+        },
+        {
+          "name": "data.verb",
+          "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/data.verb",
+          "local_path": "en-wordnet-3_0/data.verb"
+        },
+        {
+          "name": "data.adj",
+          "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/data.adj",
+          "local_path": "en-wordnet-3_0/data.adj"
+        },
+        {
+          "name": "data.adv",
+          "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/data.adv",
+          "local_path": "en-wordnet-3_0/data.adv"
+        }
+      ],
+      "license": "MIT / Princeton WordNet",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "sastrawi_roots",
+      "name": "Sastrawi Indonesian Root Words",
+      "url": "https://raw.githubusercontent.com/sastrawi/sastrawi/master/data/kata-dasar.txt",
+      "local_path": "kata-dasar.txt",
+      "license": "MIT",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "wikidepia_id",
+      "name": "Wikidepia Indonesian Wordlist",
+      "url": "https://raw.githubusercontent.com/Wikidepia/indonesian_datasets/master/dictionary/wordlist/data/wordlist.txt",
+      "local_path": "wordlist.txt",
+      "license": "CC-BY-SA",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "outparse_en",
+      "name": "Outparse English Dictionary Wordlist",
+      "url": "https://raw.githubusercontent.com/outparse/english-dictionary-dataset/main/txt/words.txt",
+      "local_path": "words.txt",
+      "license": "CC0-1.0",
+      "profiles": ["fast", "full"]
+    },
+    {
+      "id": "enwiktionary",
+      "name": "Kaikki English Wiktionary Raw Wiktextract",
+      "url": "https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz",
+      "local_path": "raw-wiktextract-data.jsonl.gz",
+      "license": "CC-BY-SA-4.0 / GFDL",
+      "profiles": ["full"]
+    }
+  ]
+}

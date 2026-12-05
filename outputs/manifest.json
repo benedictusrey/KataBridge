@@ -1,0 +1,93 @@
+{
+  "schema_version": "1",
+  "build_date": "2026-12-05T06:46:55Z",
+  "profile": "fast",
+  "sha256": "9b4f52037298472d78ca86f1ede341133e134e9f43786d25cca8dfd39e995001",
+  "db_size_bytes": 84922368,
+  "counts": {
+    "entries_total": 127320,
+    "entries_en": 52013,
+    "entries_id": 75307,
+    "senses_total": 357071,
+    "senses_en": 188535,
+    "senses_id": 168536,
+    "senses_id_mono": 88845,
+    "forms": 58473,
+    "phrases": 27297,
+    "spell_lexicon": 142953,
+    "spell_lexicon_id_roots": 29932
+  },
+  "licenses_summary": "CC-BY-SA-4.0 / GFDL, MIT, MIT / Princeton WordNet, CC-BY-SA, CC0-1.0",
+  "sources": [
+    {
+      "id": "idwiktionary",
+      "name": "Kaikki Indonesian Wiktionary",
+      "license": "CC-BY-SA-4.0 / GFDL",
+      "url": "https://kaikki.org/dictionary/downloads/id/id-extract.jsonl.gz",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "wordnet_bahasa",
+      "name": "Wordnet Bahasa (msa-wordnet-r24)",
+      "license": "MIT",
+      "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/msa-wordnet-r24/wn-msa-all.tab",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "wordnet_id_def",
+      "name": "Wordnet Bahasa Indonesian Definitions",
+      "license": "MIT",
+      "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/msa-wordnet-r24/wn-ind-def.tab",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "wordnet_en_30",
+      "name": "Princeton WordNet 3.0 (en-wordnet-3_0)",
+      "license": "MIT / Princeton WordNet",
+      "url": "https://raw.githubusercontent.com/open-language/wordnets/master/data/en-wordnet-3_0/",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "sastrawi_roots",
+      "name": "Sastrawi Indonesian Root Words",
+      "license": "MIT",
+      "url": "https://raw.githubusercontent.com/sastrawi/sastrawi/master/data/kata-dasar.txt",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "wikidepia_id",
+      "name": "Wikidepia Indonesian Wordlist",
+      "license": "CC-BY-SA",
+      "url": "https://raw.githubusercontent.com/Wikidepia/indonesian_datasets/master/dictionary/wordlist/data/wordlist.txt",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    },
+    {
+      "id": "outparse_en",
+      "name": "Outparse English Dictionary Wordlist",
+      "license": "CC0-1.0",
+      "url": "https://raw.githubusercontent.com/outparse/english-dictionary-dataset/main/txt/words.txt",
+      "profiles": [
+        "fast",
+        "full"
+      ]
+    }
+  ]
+}
