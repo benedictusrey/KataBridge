@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { renderApp, renderSheet } from '../src/render.js';
+import { renderApp, renderSheet, renderToolbar } from '../src/render.js';
 
 function createDom() {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>');
@@ -250,4 +250,27 @@ test('test_compact_mode_renders_condensed_sheet_and_toggles', () => {
   assert.ok(compactBtn, 'compact toggle button exists');
   compactBtn.click();
   assert.equal(compactToggles, 1);
+});
+
+test('test_render_toolbar_preserves_focused_input_value', () => {
+  const dom = createDom();
+  const toolbar = dom.window.document.createElement('header');
+  dom.window.document.body.appendChild(toolbar);
+
+  renderToolbar(toolbar, baseState({ query: 'm' }), {});
+  const input = toolbar.querySelector('#search-input');
+  assert.ok(input);
+
+  // User focuses the input and continues typing while an earlier debounced search settles with 'm'
+  input.focus();
+  assert.equal(dom.window.document.activeElement, input);
+  input.value = 'makan';
+
+  renderToolbar(toolbar, baseState({ query: 'm' }), {});
+  assert.equal(input.value, 'makan', 'focused search input must not be overwritten by older query state');
+
+  // When blurred, syncing state.query updates the input value
+  input.blur();
+  renderToolbar(toolbar, baseState({ query: 'daring' }), {});
+  assert.equal(input.value, 'daring');
 });

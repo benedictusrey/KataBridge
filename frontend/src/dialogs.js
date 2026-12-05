@@ -263,7 +263,7 @@ export function createDialogControllers(api, store) {
 
     foot.appendChild(cancelBtn);
     foot.appendChild(saveBtn);
-    customDialog.showModal();
+    if (!customDialog.open) customDialog.showModal();
     hwInput.focus();
   }
 
@@ -378,10 +378,10 @@ export function createDialogControllers(api, store) {
           show_phrases: cPhrases.box.checked,
           show_contains: cContains.box.checked,
           show_id_monolingual: cMono.box.checked,
-          words_before: Number.parseInt(wordsBeforeInput.value, 10) || 0,
-          words_after: Number.parseInt(wordsAfterInput.value, 10) || 0,
-          max_contains: Number.parseInt(maxContainsInput.value, 10) || 0,
-          max_history: Number.parseInt(maxHistoryInput.value, 10) || 0,
+          words_before: Math.max(0, Number.parseInt(wordsBeforeInput.value, 10) || 0),
+          words_after: Math.max(0, Number.parseInt(wordsAfterInput.value, 10) || 0),
+          max_contains: Math.max(0, Number.parseInt(maxContainsInput.value, 10) || 0),
+          max_history: Math.max(0, Number.parseInt(maxHistoryInput.value, 10) || 0),
           global_shortcut: shortcutInput.value.trim(),
           update_manifest_url: manifestInput.value.trim(),
         });
@@ -398,7 +398,7 @@ export function createDialogControllers(api, store) {
 
     foot.appendChild(cancelBtn);
     foot.appendChild(saveBtn);
-    settingsDialog.showModal();
+    if (!settingsDialog.open) settingsDialog.showModal();
   }
 
   async function openDataDialog() {
@@ -559,7 +559,7 @@ export function createDialogControllers(api, store) {
     closeBtn.addEventListener('click', () => dataDialog.close());
     foot.appendChild(closeBtn);
 
-    dataDialog.showModal();
+    if (!dataDialog.open) dataDialog.showModal();
   }
 
   return {

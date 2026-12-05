@@ -175,7 +175,7 @@ export function renderToolbar(container, state, callbacks = {}) {
     container.appendChild(actions);
   }
 
-  if (input.value !== state.query) {
+  if (input.ownerDocument.activeElement !== input && input.value !== (state.query || '')) {
     input.value = state.query || '';
   }
 

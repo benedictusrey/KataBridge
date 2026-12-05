@@ -305,7 +305,8 @@ export function createStore(api) {
       const added = await api.toggleBookmark(hw, l);
       const nextEntry =
         state.activeEntry &&
-        state.activeEntry.headword_norm === hw.trim().toLowerCase() &&
+        (state.activeEntry.headword === hw ||
+          state.activeEntry.headword_norm === hw.trim().toLowerCase()) &&
         state.activeEntry.lang === l
           ? { ...state.activeEntry, is_bookmarked: added }
           : state.activeEntry;
