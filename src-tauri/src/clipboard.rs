@@ -262,7 +262,7 @@ mod tests {
             None
         );
         assert_eq!(
-            filter_clipboard_candidate("C:\\Program Files\\Kamus2", true),
+            filter_clipboard_candidate("C:\\Program Files\\DictIDEN", true),
             None
         );
         assert_eq!(

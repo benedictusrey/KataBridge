@@ -34,4 +34,4 @@
 
 ## Excluded Proprietary Sources
 
-- Proprietary **Kamus 2.04** `.dat` files and **Badan Bahasa KBBI** datasets are **NOT** bundled, distributed, or redistributed with DictIDEN. Any optional local import by an end user remains strictly local in `user.db` and is never shipped in `dictiden-core.db`.
+- Proprietary dictionary files and **Badan Bahasa KBBI** datasets are **NOT** bundled, distributed, or redistributed with DictIDEN, ensuring `dictiden-core.db` remains 100% open-source under CC-BY-SA 4.0.

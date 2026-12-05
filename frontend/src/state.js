@@ -348,15 +348,6 @@ export function createStore(api) {
       return saved;
     },
 
-    async importKamus2(dirPath) {
-      const report = await api.importKamus2(dirPath);
-      await refreshStats();
-      if (state.query.trim()) {
-        await this.runSearch(state.query, { recordHistory: false });
-      }
-      return report;
-    },
-
     async importVocabPack(path) {
       const report = await api.importVocabPack(path);
       await refreshStats();

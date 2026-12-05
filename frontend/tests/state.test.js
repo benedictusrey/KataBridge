@@ -139,9 +139,6 @@ function makeFakeApi(overrides = {}) {
     async importVocabPack() {
       return { inserted: 0, skipped_empty: 0, source_label: 'pack:mock.jsonl' };
     },
-    async importKamus2() {
-      return { entries_imported: 0, phrases_imported: 0, user_entries_imported: 0, dropped_self_ref: 0, merged_dups: 0 };
-    },
     async getDictionaryStats() {
       return {
         entries_total: 100,

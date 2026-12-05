@@ -1,6 +1,5 @@
 pub mod clipboard;
 pub mod db;
-pub mod kamus2_import;
 pub mod morphology;
 pub mod search;
 pub mod updater;
@@ -23,8 +22,7 @@ use crate::db::DbHandles;
 use crate::search::{Direction, EntryDetail, SearchOptions, SearchResponse};
 use crate::updater::{UpdateCheckResult, UpdateManifest};
 use crate::user_store::{
-    AppSettings, BookmarkItem, CustomWord, CustomWordInput, HistoryItem, Kamus2ImportReport,
-    PackImportReport,
+    AppSettings, BookmarkItem, CustomWord, CustomWordInput, HistoryItem, PackImportReport,
 };
 
 pub struct AppState {
@@ -463,11 +461,6 @@ fn import_vocab_pack(path: String, state: State<AppState>) -> Result<PackImportR
 }
 
 #[tauri::command]
-fn import_kamus2(dir_path: String, state: State<AppState>) -> Result<Kamus2ImportReport, String> {
-    user_store::import_kamus2_directory(&state.db, Path::new(&dir_path))
-}
-
-#[tauri::command]
 fn get_dictionary_stats(state: State<AppState>) -> Result<DictionaryStats, String> {
     let (
         entries_total,
@@ -834,7 +827,6 @@ pub fn run() {
             delete_custom_word,
             export_custom_words,
             import_vocab_pack,
-            import_kamus2,
             get_dictionary_stats,
             check_dataset_update,
             apply_dataset_update,

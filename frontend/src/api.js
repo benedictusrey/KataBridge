@@ -464,15 +464,6 @@ export function createMockApi() {
     async importVocabPack(path) {
       return { inserted: 0, skipped_empty: 0, source_label: `pack:${path}` };
     },
-    async importKamus2() {
-      return {
-        entries_imported: 0,
-        phrases_imported: 0,
-        user_entries_imported: 0,
-        dropped_self_ref: 0,
-        merged_dups: 0,
-      };
-    },
     async getDictionaryStats() {
       return {
         entries_total: MOCK_ENTRIES.length,
@@ -614,9 +605,6 @@ export function createApi(options = {}) {
     },
     importVocabPack(path) {
       return call('import_vocab_pack', { path });
-    },
-    importKamus2(dirPath) {
-      return call('import_kamus2', { dirPath });
     },
     getDictionaryStats() {
       return call('get_dictionary_stats');

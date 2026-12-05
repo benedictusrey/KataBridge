@@ -6,7 +6,6 @@ src-tauri/resources/*.db
 
 # Self-contained inputs, working, runtime data, and outputs
 inputs/raw/
-inputs/kamus2/
 inputs/packs/
 working/
 outputs/release/

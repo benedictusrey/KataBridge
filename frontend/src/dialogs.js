@@ -507,25 +507,6 @@ export function createDialogControllers(api, store) {
       }
     });
 
-    const kamusBtn = el('button', 'btn', 'Import local Kamus 2.04 folder');
-    kamusBtn.type = 'button';
-    kamusBtn.addEventListener('click', async () => {
-      const dir = await api.pickDirectory({ title: 'Select local Kamus 2.04 folder' });
-      if (!dir) return;
-      kamusBtn.disabled = true;
-      try {
-        const rep = await store.importKamus2(dir);
-        setStatus(
-          `Imported ${rep.entries_imported} entries, ${rep.phrases_imported} phrases, ${rep.user_entries_imported} user items.`,
-          'ok'
-        );
-      } catch (err) {
-        setStatus(err instanceof Error ? err.message : String(err), 'error');
-      } finally {
-        kamusBtn.disabled = false;
-      }
-    });
-
     const exportBtn = el('button', 'btn', 'Export my dictionary (.jsonl)');
     exportBtn.type = 'button';
     exportBtn.addEventListener('click', async () => {
@@ -549,7 +530,6 @@ export function createDialogControllers(api, store) {
     actionRow.appendChild(checkBtn);
     actionRow.appendChild(applyBtn);
     actionRow.appendChild(packBtn);
-    actionRow.appendChild(kamusBtn);
     actionRow.appendChild(exportBtn);
     body.appendChild(actionRow);
     body.appendChild(statusBanner);

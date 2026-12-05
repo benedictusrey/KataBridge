@@ -1,6 +1,6 @@
 # DictIDEN
 
-Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—designed as a modern, open-source replacement for Kamus 2.04.
+Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, lightweight, and 100% open-source.
 
 ## Key Features
 
@@ -13,7 +13,6 @@ Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**,
   - Edit-distance typo suggestions backed by the compiled `spell_lexicon`.
 - **Guarded opt-in clipboard lookup**: Polls clipboard changes only when enabled; rejects URLs, file paths, emails, code tokens, multi-line blocks, pure numbers, and strings longer than 64 characters or 4 words.
 - **Custom dictionary & vocabulary packs**: Add, edit, and export custom entries (`user_entries`), or import community `.jsonl` / `.tsv` vocabulary packs directly into `user.db`.
-- **Optional clean-room Kamus 2.04 importer**: End users with a local copy of Kamus 2.04 can optionally import its `.dat` files (UCL NRV2E_8) into their local `user.db`; no proprietary data is ever bundled or redistributed.
 
 ## Keyboard Shortcuts
 
@@ -34,7 +33,7 @@ Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**,
 
 All build artifacts, raw source downloads, working files, and runtime user state stay self-contained inside the repository root:
 
-- `inputs/` — Downloaded upstream open datasets (`inputs/raw/`), optional local packs (`inputs/packs/`), and optional user-supplied Kamus2 `.dat` files (`inputs/kamus2/`).
+- `inputs/` — Downloaded upstream open datasets (`inputs/raw/`) and optional local vocabulary packs (`inputs/packs/`).
 - `working/` — Intermediate ETL staging databases (`working/staging/`) and development notes.
 - `outputs/` — Compiled `dictiden-core.db`, `manifest.json`, user exports (`outputs/exports/`), and packaged Windows release artifacts (`outputs/release/`).
 - `data/` — Runtime user state (`user.db`, `settings.json`, optional `core-override.db`), overridable via `DICTIDEN_DATA_DIR`.

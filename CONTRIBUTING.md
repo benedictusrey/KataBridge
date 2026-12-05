@@ -22,7 +22,7 @@ Thank you for helping improve DictIDEN! Whether you are fixing a bug in the Rust
 Run the full suite before opening a pull request:
 
 ```powershell
-# Python ETL & clean-room decoder tests
+# Python ETL tests
 python -m unittest pipeline/tests/test_pipeline.py
 
 # Frontend state & render tests
@@ -51,7 +51,7 @@ You can contribute modern terms, domain glossaries, or bilingual corrections as 
 
 To keep DictIDEN 100% redistributable under its dual license (`MIT` code + `CC-BY-SA 4.0` data), all contributions **must** adhere to these rules:
 
-- **NO proprietary Kamus 2.04 `.dat` files** or derived exports from proprietary dictionaries.
+- **NO proprietary dictionary binary files** or derived exports from proprietary dictionaries.
 - **NO scraped Badan Bahasa KBBI repositories** or unauthorized copies of copyrighted Indonesian dictionaries.
 - **NO unlicensed or restrictively licensed datasets** (such as non-commercial `CC-BY-NC` or `All Rights Reserved` wordlists).
 
