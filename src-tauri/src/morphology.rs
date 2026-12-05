@@ -12,7 +12,7 @@ fn fold_diacritic_char(ch: char, out: &mut String) {
     match ch {
         'À'..='Å' | 'à'..='å' | 'Ā' | 'ā' | 'Ă' | 'ă' | 'Ą' | 'ą' => out.push('a'),
         'Ç' | 'ç' | 'Ć' | 'ć' | 'Ĉ' | 'ĉ' | 'Ċ' | 'ċ' | 'Č' | 'č' => out.push('c'),
-        'Ď' | 'ď' => out.push('d'),
+        'Ď' | 'ď' | 'Ð' | 'ð' => out.push('d'),
         'È'..='Ë' | 'è'..='ë' | 'Ē' | 'ē' | 'Ĕ' | 'ĕ' | 'Ė' | 'ė' | 'Ę' | 'ę' | 'Ě' | 'ě' => {
             out.push('e')
         }
@@ -25,7 +25,9 @@ fn fold_diacritic_char(ch: char, out: &mut String) {
         'Ķ' | 'ķ' => out.push('k'),
         'Ĺ' | 'ĺ' | 'Ļ' | 'ļ' | 'Ľ' | 'ľ' => out.push('l'),
         'Ñ' | 'ñ' | 'Ń' | 'ń' | 'Ņ' | 'ņ' | 'Ň' | 'ň' => out.push('n'),
-        'Ò'..='Ö' | 'ò'..='ö' | 'Ō' | 'ō' | 'Ŏ' | 'ŏ' | 'Ő' | 'ő' => out.push('o'),
+        'Ò'..='Ö' | 'ò'..='ö' | 'Ø' | 'ø' | 'Ō' | 'ō' | 'Ŏ' | 'ŏ' | 'Ő' | 'ő' => {
+            out.push('o')
+        }
         'Ŕ' | 'ŕ' | 'Ŗ' | 'ŗ' | 'Ř' | 'ř' => out.push('r'),
         'Ś' | 'ś' | 'Ŝ' | 'ŝ' | 'Ş' | 'ş' | 'Š' | 'š' => out.push('s'),
         'Ţ' | 'ţ' | 'Ť' | 'ť' => out.push('t'),
@@ -46,6 +48,10 @@ fn fold_diacritic_char(ch: char, out: &mut String) {
         'Ŵ' | 'ŵ' => out.push('w'),
         'Ý' | 'ý' | 'ÿ' | 'Ÿ' | 'Ŷ' | 'ŷ' => out.push('y'),
         'Ź' | 'ź' | 'Ż' | 'ż' | 'Ž' | 'ž' => out.push('z'),
+        'Þ' | 'þ' => out.push_str("th"),
+        'ß' | 'ẞ' => out.push_str("ss"),
+        'Æ' | 'æ' => out.push_str("ae"),
+        'Œ' | 'œ' => out.push_str("oe"),
         _ => {
             for lc in ch.to_lowercase() {
                 out.push(lc);
@@ -465,6 +471,16 @@ mod tests {
         assert_eq!(normalize_query("  Jum'at? ", true), "jum'at");
         assert_eq!(normalize_query("  Café   crème  ", false), "cafe creme");
         assert_eq!(normalize_query("  c++  ", false), "c++");
+    }
+
+    #[test]
+    fn test_normalize_folds_ligatures() {
+        assert_eq!(normalize_query("encyclopædia", true), "encyclopaedia");
+        assert_eq!(normalize_query("Æther", true), "aether");
+        assert_eq!(normalize_query("cœur Œuvre", false), "coeur oeuvre");
+        assert_eq!(normalize_query("Straße", true), "strasse");
+        assert_eq!(normalize_query("København", true), "kobenhavn");
+        assert_eq!(normalize_query("þorn Ð", false), "thorn d");
     }
 
     #[test]

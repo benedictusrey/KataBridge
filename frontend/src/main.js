@@ -173,7 +173,8 @@ async function bootstrap() {
     const anyDialogOpen = Boolean(document.querySelector('dialog[open]'));
     if (e.key === 'Escape') {
       if (anyDialogOpen) return;
-      if (store.getState().query) {
+      const input = document.getElementById('search-input');
+      if (store.getState().query || (input && input.value)) {
         e.preventDefault();
         callbacks.onClearSearch();
       } else {

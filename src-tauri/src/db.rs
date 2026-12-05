@@ -1,8 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OpenFlags};
+
+static PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const REQUIRED_CORE_TABLES: &[&str] = &[
     "entries",
@@ -23,7 +26,8 @@ fn is_dir_writable(dir: &Path) -> bool {
     if !dir.is_dir() {
         return false;
     }
-    let probe_name = format!(".dictiden_write_probe_{}", std::process::id());
+    let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let probe_name = format!(".dictiden_write_probe_{}_{}", std::process::id(), seq);
     let probe_path = dir.join(probe_name);
     match fs::OpenOptions::new()
         .write(true)
@@ -409,7 +413,29 @@ mod tests {
 
     #[test]
     fn test_resolve_data_dir_respects_env_and_local_writable() {
+        struct EnvVarGuard {
+            key: &'static str,
+            prev: Option<std::ffi::OsString>,
+        }
+        impl EnvVarGuard {
+            fn capture(key: &'static str) -> Self {
+                Self {
+                    key,
+                    prev: std::env::var_os(key),
+                }
+            }
+        }
+        impl Drop for EnvVarGuard {
+            fn drop(&mut self) {
+                match &self.prev {
+                    Some(val) => std::env::set_var(self.key, val),
+                    None => std::env::remove_var(self.key),
+                }
+            }
+        }
+
         let _guard = ENV_LOCK.lock().expect("lock env");
+        let _env_restore = EnvVarGuard::capture("DICTIDEN_DATA_DIR");
         let dir = test_tmp_dir("task1_env");
         let env_dir = dir.join("custom_data");
         let fallback = dir.join("fallback");

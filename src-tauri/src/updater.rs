@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
@@ -10,9 +10,31 @@ use sha2::{Digest, Sha256};
 
 use crate::db::{reload_core_db, validate_core_db, DbHandles};
 
+const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const MAX_COMPRESSED_CORE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_DECOMPRESSED_CORE_BYTES: u64 = 512 * 1024 * 1024;
 
+#[derive(Debug, Clone, Deserialize)]
+struct ManifestCounts {
+    entries_total: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct RawUpdateManifest {
+    #[serde(alias = "schema_version")]
+    version: String,
+    build_date: String,
+    profile: String,
+    sha256: String,
+    #[serde(default)]
+    download_url: String,
+    entry_count: Option<usize>,
+    counts: Option<ManifestCounts>,
+    notes: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(from = "RawUpdateManifest")]
 pub struct UpdateManifest {
     pub version: String,
     pub build_date: String,
@@ -21,6 +43,22 @@ pub struct UpdateManifest {
     pub download_url: String,
     pub entry_count: Option<usize>,
     pub notes: Option<String>,
+}
+
+impl From<RawUpdateManifest> for UpdateManifest {
+    fn from(raw: RawUpdateManifest) -> Self {
+        Self {
+            version: raw.version,
+            build_date: raw.build_date,
+            profile: raw.profile,
+            sha256: raw.sha256,
+            download_url: raw.download_url,
+            entry_count: raw
+                .entry_count
+                .or_else(|| raw.counts.and_then(|c| c.entries_total)),
+            notes: raw.notes,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,14 +104,11 @@ fn validate_update_url(raw: &str) -> Result<String, String> {
     ))
 }
 
-/// Decompress gzipped core DB bytes into `<dest_override>.db.tmp` (capped at 512 MiB),
-/// verify the SHA-256 hex digest and SQLite integrity + required tables, then atomically
-/// rename into `dest_override`. On any failure `.tmp` is deleted and `dest_override` is untouched.
-pub fn verify_and_stage_core_db(
+fn stage_verified_core_db_tmp(
     gz_bytes: &[u8],
     expected_sha256: &str,
     dest_override: &Path,
-) -> Result<String, String> {
+) -> Result<(PathBuf, String), String> {
     let expected_norm = expected_sha256.trim().to_ascii_lowercase();
     if expected_norm.len() != 64 || !expected_norm.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("expected SHA-256 must be a 64-character hex digest".to_string());
@@ -147,31 +182,100 @@ pub fn verify_and_stage_core_db(
             validate_core_db(&conn)?;
         }
 
-        fs::rename(&tmp_path, dest_override).map_err(|e| {
-            format!(
-                "failed to atomically swap '{}' to '{}': {e}",
-                tmp_path.display(),
-                dest_override.display()
-            )
-        })?;
-
         Ok(actual_hex)
     })();
 
-    if stage_result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
+    match stage_result {
+        Ok(actual_hex) => Ok((tmp_path, actual_hex)),
+        Err(err) => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(err)
+        }
     }
-
-    stage_result
 }
 
-/// Fetch and parse an update manifest JSON from `manifest_url` with a 15-second timeout.
+/// Decompress gzipped core DB bytes into `<dest_override>.db.tmp` (capped at 512 MiB),
+/// verify the SHA-256 hex digest and SQLite integrity + required tables, then atomically
+/// rename into `dest_override`. On any failure `.tmp` is deleted and `dest_override` is untouched.
+pub fn verify_and_stage_core_db(
+    gz_bytes: &[u8],
+    expected_sha256: &str,
+    dest_override: &Path,
+) -> Result<String, String> {
+    let (tmp_path, actual_hex) =
+        stage_verified_core_db_tmp(gz_bytes, expected_sha256, dest_override)?;
+
+    if let Err(e) = fs::rename(&tmp_path, dest_override) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "failed to atomically swap '{}' to '{}': {e}",
+            tmp_path.display(),
+            dest_override.display()
+        ));
+    }
+
+    Ok(actual_hex)
+}
+
+fn build_update_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.stop();
+        }
+        if let Err(msg) = validate_update_url(attempt.url().as_str()) {
+            return attempt.error(std::io::Error::new(std::io::ErrorKind::InvalidInput, msg));
+        }
+        if attempt
+            .previous()
+            .iter()
+            .any(|prev| prev.scheme().eq_ignore_ascii_case("https"))
+            && !attempt.url().scheme().eq_ignore_ascii_case("https")
+        {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "refusing HTTPS-to-HTTP redirect downgrade",
+            ));
+        }
+        attempt.follow()
+    });
+
+    reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .redirect(policy)
+        .build()
+        .map_err(|e| format!("failed to build HTTP client: {e}"))
+}
+
+fn read_response_bytes_capped(
+    resp: reqwest::blocking::Response,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes {
+            return Err(format!(
+                "{label} exceeds maximum allowed size of {max_bytes} bytes (Content-Length: {len})"
+            ));
+        }
+    }
+    let mut limited = resp.take(max_bytes.saturating_add(1));
+    let mut buf = Vec::new();
+    limited
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read {label} body: {e}"))?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(format!(
+            "{label} exceeds maximum allowed size of {max_bytes} bytes"
+        ));
+    }
+    Ok(buf)
+}
+
+/// Fetch and parse an update manifest JSON from `manifest_url` with a 15-second timeout,
+/// redirect validation/hop cap, and 1 MiB response body cap.
 pub fn fetch_update_manifest(manifest_url: &str) -> Result<UpdateManifest, String> {
     let url = validate_update_url(manifest_url)?;
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+    let client = build_update_client(Duration::from_secs(15))?;
 
     let resp = client
         .get(&url)
@@ -180,22 +284,26 @@ pub fn fetch_update_manifest(manifest_url: &str) -> Result<UpdateManifest, Strin
         .error_for_status()
         .map_err(|e| format!("update manifest request returned error status: {e}"))?;
 
-    resp.json::<UpdateManifest>()
+    if resp.status().is_redirection() {
+        return Err("update manifest exceeded maximum redirect hops".to_string());
+    }
+
+    let body = read_response_bytes_capped(resp, MAX_MANIFEST_BYTES as u64, "update manifest")?;
+    serde_json::from_slice::<UpdateManifest>(&body)
         .map_err(|e| format!("failed to parse update manifest JSON: {e}"))
 }
 
 /// Download `.db.gz` from `manifest.download_url`, verify & stage `override_path`,
-/// and atomically hot-reload `handles`.
+/// release any active Windows lock on `override_path` by temporarily swapping to
+/// `bundled_core_path`, rename the staged file into place, and reload `handles`.
 pub fn download_and_apply_update(
     manifest: &UpdateManifest,
     override_path: &Path,
+    bundled_core_path: &Path,
     handles: &DbHandles,
 ) -> Result<String, String> {
     let url = validate_update_url(&manifest.download_url)?;
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+    let client = build_update_client(Duration::from_secs(120))?;
 
     let resp = client
         .get(&url)
@@ -204,12 +312,52 @@ pub fn download_and_apply_update(
         .error_for_status()
         .map_err(|e| format!("dataset download returned error status: {e}"))?;
 
-    let gz_bytes = resp
-        .bytes()
-        .map_err(|e| format!("failed to read dataset download body: {e}"))?;
+    if resp.status().is_redirection() {
+        return Err("dataset download exceeded maximum redirect hops".to_string());
+    }
 
-    let verified_sha = verify_and_stage_core_db(&gz_bytes, &manifest.sha256, override_path)?;
-    reload_core_db(handles, override_path)?;
+    let gz_bytes = read_response_bytes_capped(resp, MAX_COMPRESSED_CORE_BYTES, "dataset update")?;
+    let (tmp_path, verified_sha) =
+        stage_verified_core_db_tmp(&gz_bytes, &manifest.sha256, override_path)?;
+
+    let swapped_to_bundled = {
+        let current_path = handles
+            .core_path
+            .lock()
+            .map_err(|_| "core_path mutex poisoned".to_string())?
+            .clone();
+        if (current_path == override_path || override_path.exists())
+            && bundled_core_path != override_path
+        {
+            reload_core_db(handles, bundled_core_path).map_err(|e| {
+                let _ = fs::remove_file(&tmp_path);
+                format!("failed to release active override DB lock via bundled core: {e}")
+            })?;
+            true
+        } else {
+            false
+        }
+    };
+
+    if let Err(e) = fs::rename(&tmp_path, override_path) {
+        let _ = fs::remove_file(&tmp_path);
+        if swapped_to_bundled {
+            let _ = reload_core_db(handles, bundled_core_path);
+        }
+        return Err(format!(
+            "failed to atomically swap '{}' to '{}': {e}",
+            tmp_path.display(),
+            override_path.display()
+        ));
+    }
+
+    if let Err(e) = reload_core_db(handles, override_path) {
+        let _ = reload_core_db(handles, bundled_core_path);
+        return Err(format!(
+            "updated core DB failed reload after swap (restored bundled core): {e}"
+        ));
+    }
+
     Ok(verified_sha)
 }
 
@@ -354,5 +502,186 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_parse_release_manifest_json() {
+        let update_manifest_json = r#"{
+            "version": "1",
+            "build_date": "2026-12-05T07:00:00Z",
+            "profile": "full",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "download_url": "https://github.com/example/DictIDEN/releases/download/dataset-20261205-1/dictiden-core.db.gz",
+            "entry_count": 127320,
+            "notes": "DictIDEN core dataset (full)"
+        }"#;
+        let parsed: UpdateManifest =
+            serde_json::from_str(update_manifest_json).expect("parse update-manifest.json");
+        assert_eq!(parsed.version, "1");
+        assert_eq!(parsed.entry_count, Some(127320));
+        assert_eq!(parsed.profile, "full");
+
+        let raw_pipeline_manifest_json = r#"{
+            "schema_version": "1",
+            "build_date": "2026-12-05T06:46:55Z",
+            "profile": "fast",
+            "sha256": "9b4f52037298472d78ca86f1ede341133e134e9f43786d25cca8dfd39e995001",
+            "counts": {
+                "entries_total": 127320,
+                "senses_total": 357071
+            }
+        }"#;
+        let compat: UpdateManifest = serde_json::from_str(raw_pipeline_manifest_json)
+            .expect("parse raw manifest.json with schema_version and counts.entries_total");
+        assert_eq!(compat.version, "1");
+        assert_eq!(compat.entry_count, Some(127320));
+        assert_eq!(compat.download_url, "");
+    }
+
+    fn build_core_db_with_word(dir: &Path, name: &str, word: &str) -> Vec<u8> {
+        let db_path = dir.join(name);
+        let schema_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root")
+            .join("pipeline")
+            .join("schema.sql");
+        let schema = fs::read_to_string(&schema_path).expect("read pipeline/schema.sql");
+        let conn = Connection::open(&db_path).expect("create seed db");
+        conn.execute_batch(&schema).expect("apply schema.sql");
+        conn.execute(
+            "INSERT INTO entries (headword, headword_norm, lang, source) VALUES (?1, ?1, 'id', 'test')",
+            [word],
+        )
+        .expect("insert seed entry");
+        drop(conn);
+        let bytes = fs::read(&db_path).expect("read seed db bytes");
+        let _ = fs::remove_file(&db_path);
+        bytes
+    }
+
+    fn spawn_single_http_server(status_line: &str, headers: &[(&str, &str)], body: &[u8]) -> String {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
+        let addr = listener.local_addr().expect("local addr");
+        let status = status_line.to_string();
+        let hdrs: Vec<(String, String)> = headers
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        let payload = body.to_vec();
+
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_buf = [0u8; 2048];
+                let _ = stream.read(&mut req_buf);
+                let mut head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+                    payload.len()
+                );
+                for (k, v) in hdrs {
+                    head.push_str(&format!("{k}: {v}\r\n"));
+                }
+                head.push_str("\r\n");
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&payload);
+                let _ = stream.flush();
+            }
+        });
+
+        format!("http://127.0.0.1:{}/asset", addr.port())
+    }
+
+    #[test]
+    fn test_updater_replaces_active_override_on_windows_without_lock_error() {
+        let dir = test_tmp_dir("windows_reupdate");
+        let bundled_core_path = dir.join("bundled-core.db");
+        let override_path = dir.join("core-override.db");
+        let user_db_path = dir.join("user.db");
+
+        let bundled_bytes = build_core_db_with_word(&dir, "seed_bundled.db", "bundledword");
+        fs::write(&bundled_core_path, &bundled_bytes).expect("write bundled core");
+
+        let initial_override_bytes = build_core_db_with_word(&dir, "seed_override_v1.db", "oldoverride");
+        fs::write(&override_path, &initial_override_bytes).expect("write initial override");
+
+        // Open handles with override_path actively locked by SQLite.
+        let handles = crate::db::open_databases(&bundled_core_path, &override_path, &user_db_path)
+            .expect("open_databases on existing override");
+        assert_eq!(
+            *handles.core_path.lock().expect("lock core_path"),
+            override_path
+        );
+
+        let updated_bytes = build_core_db_with_word(&dir, "seed_override_v2.db", "newoverride");
+        let updated_sha = sha256_hex(&updated_bytes);
+        let updated_gz = gzip_bytes(&updated_bytes);
+        let download_url = spawn_single_http_server(
+            "200 OK",
+            &[("Content-Type", "application/gzip")],
+            &updated_gz,
+        );
+
+        let manifest = UpdateManifest {
+            version: "1".to_string(),
+            build_date: "2026-12-06T00:00:00Z".to_string(),
+            profile: "fast".to_string(),
+            sha256: updated_sha.clone(),
+            download_url,
+            entry_count: Some(1),
+            notes: None,
+        };
+
+        let applied_sha =
+            download_and_apply_update(&manifest, &override_path, &bundled_core_path, &handles)
+                .expect("re-update over locked active override_path must succeed");
+        assert_eq!(applied_sha, updated_sha);
+        assert_eq!(
+            *handles.core_path.lock().expect("lock core_path"),
+            override_path
+        );
+
+        {
+            let core = handles.core.lock().expect("lock updated core");
+            let count: i64 = core
+                .query_row(
+                    "SELECT COUNT(*) FROM entries WHERE headword = 'newoverride'",
+                    [],
+                    |r| r.get(0),
+                )
+                .expect("query updated word");
+            assert_eq!(count, 1, "reloaded override DB must contain new word");
+        }
+
+        drop(handles);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_updater_rejects_oversized_manifest_and_unsafe_redirects() {
+        let oversized = vec![b'a'; MAX_MANIFEST_BYTES + 128];
+        let oversized_url = spawn_single_http_server(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            &oversized,
+        );
+        let size_err = fetch_update_manifest(&oversized_url)
+            .expect_err("manifest exceeding 1 MiB must be rejected");
+        assert!(
+            size_err.contains("exceeds maximum allowed size"),
+            "unexpected size error: {size_err}"
+        );
+
+        let unsafe_redirect_url = spawn_single_http_server(
+            "302 Found",
+            &[("Location", "http://example.com/evil-manifest.json")],
+            b"",
+        );
+        let redir_err = fetch_update_manifest(&unsafe_redirect_url)
+            .expect_err("redirect to non-https non-local URL must be rejected");
+        assert!(
+            redir_err.contains("https://") || redir_err.contains("error following redirect"),
+            "unexpected redirect error: {redir_err}"
+        );
     }
 }

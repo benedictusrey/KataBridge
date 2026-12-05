@@ -31,6 +31,7 @@ pub struct AppState {
     pub db: DbHandles,
     pub data_dir: PathBuf,
     pub settings_path: PathBuf,
+    pub bundled_core_path: PathBuf,
     pub override_core_path: PathBuf,
     pub settings: Mutex<AppSettings>,
     pub clipboard_enabled: Arc<AtomicBool>,
@@ -138,6 +139,48 @@ fn resolve_default_export_dir(data_dir: &Path) -> PathBuf {
     data_dir.to_path_buf()
 }
 
+fn apply_window_opacity(window: &WebviewWindow, opacity: f64) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{COLORREF, HWND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA,
+            WS_EX_LAYERED,
+        };
+
+        let clamped = if opacity.is_finite() {
+            opacity.clamp(0.35, 1.0)
+        } else {
+            1.0
+        };
+
+        let Ok(raw_hwnd) = window.hwnd() else {
+            return;
+        };
+        let hwnd = HWND(raw_hwnd.0 as _);
+        unsafe {
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let layered_bit = WS_EX_LAYERED.0 as i32;
+            if clamped >= 0.999 {
+                if (ex_style & layered_bit) != 0 {
+                    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style & !layered_bit);
+                }
+            } else {
+                let alpha_u8 = (clamped * 255.0).round().clamp(1.0, 255.0) as u8;
+                if (ex_style & layered_bit) == 0 {
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style | layered_bit);
+                }
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha_u8, LWA_ALPHA);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, opacity);
+    }
+}
+
 fn show_and_focus_window(win: &WebviewWindow) {
     let _ = win.show();
     let _ = win.unminimize();
@@ -203,16 +246,20 @@ fn set_compact_mode_internal(
     state: &AppState,
     enabled: bool,
 ) -> Result<bool, String> {
-    let always_on_top_pref = {
+    let always_on_top_pref = state
+        .settings
+        .lock()
+        .map_err(|_| "settings mutex poisoned".to_string())?
+        .always_on_top;
+    apply_compact_mode_window(app, state, enabled, always_on_top_pref)?;
+    {
         let mut guard = state
             .settings
             .lock()
             .map_err(|_| "settings mutex poisoned".to_string())?;
         guard.compact_mode = enabled;
         user_store::save_settings(&state.settings_path, &guard)?;
-        guard.always_on_top
-    };
-    apply_compact_mode_window(app, state, enabled, always_on_top_pref)?;
+    }
     let _ = app.emit("compact-mode-changed", enabled);
     Ok(enabled)
 }
@@ -306,6 +353,10 @@ fn update_settings(
         let _ = app.emit("compact-mode-changed", saved.compact_mode);
     } else if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_always_on_top(saved.compact_mode || saved.always_on_top);
+    }
+
+    if let Some(win) = app.get_webview_window("main") {
+        apply_window_opacity(&win, saved.opacity);
     }
 
     if prev_shortcut != saved.global_shortcut {
@@ -617,7 +668,12 @@ fn apply_dataset_update(
     manifest: UpdateManifest,
     state: State<AppState>,
 ) -> Result<String, String> {
-    updater::download_and_apply_update(&manifest, &state.override_core_path, &state.db)
+    updater::download_and_apply_update(
+        &manifest,
+        &state.override_core_path,
+        &state.bundled_core_path,
+        &state.db,
+    )
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -662,12 +718,14 @@ pub fn run() {
 
             let initial_compact = settings.compact_mode;
             let initial_top = settings.always_on_top;
+            let initial_opacity = settings.opacity;
             let initial_shortcut = settings.global_shortcut.clone();
 
             app.manage(AppState {
                 db: handles,
                 data_dir,
                 settings_path,
+                bundled_core_path,
                 override_core_path,
                 settings: Mutex::new(settings),
                 clipboard_enabled: Arc::clone(&clipboard_enabled),
@@ -682,6 +740,10 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.set_always_on_top(true);
                 }
+            }
+
+            if let Some(win) = app.get_webview_window("main") {
+                apply_window_opacity(&win, initial_opacity);
             }
 
             clipboard::spawn_clipboard_watcher(

@@ -5,7 +5,7 @@ Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**,
 ## Key Features
 
 - **Offline-first dual-database engine**: Read-only `dictiden-core.db` (127,320+ entries, 357,071+ senses in the fast profile; FTS5 prefix & full-text search) paired with a local `user.db` for history, bookmarks, custom words, and imported packs.
-- **Full & Compact modes**: Expandable two-pane almanac view (`880×620`) or compact always-on-top lookup bar (`440×320`).
+- **Full & Compact modes**: Expandable two-pane almanac view (`880×620`) or compact always-on-top lookup bar (`440×240`).
 - **Light & derived Dark themes**: Paper-ink Hallmark Almanac palette with `system`, `light`, and `dark` mode support.
 - **Bilingual morphology & typo recovery**:
   - Sastrawi-validated Indonesian affix/stemming analysis (`me-`, `di-`, `ter-`, `ber-`, `pe-`, `-kan`, `-i`, `-an`, `-nya`, and reduplication).

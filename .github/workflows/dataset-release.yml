@@ -33,6 +33,32 @@ jobs:
         id: tag
         run: echo "tag=dataset-$(date -u +%Y%m%d)-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
+      - name: Generate update manifest
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          manifest = json.loads(Path("outputs/manifest.json").read_text(encoding="utf-8"))
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["REPO"]
+          update_manifest = {
+              "version": str(manifest.get("schema_version", "1")),
+              "build_date": manifest["build_date"],
+              "profile": manifest["profile"],
+              "sha256": manifest["sha256"],
+              "download_url": f"https://github.com/{repo}/releases/download/{tag}/dictiden-core.db.gz",
+              "entry_count": manifest.get("counts", {}).get("entries_total"),
+              "notes": f"DictIDEN core dataset ({manifest['profile']}, {tag})",
+          }
+          Path("outputs/update-manifest.json").write_text(
+              json.dumps(update_manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+
       - name: Publish dataset release assets
         uses: softprops/action-gh-release@v2
         with:
@@ -42,3 +68,4 @@ jobs:
           files: |
             outputs/dictiden-core.db.gz
             outputs/manifest.json
+            outputs/update-manifest.json
