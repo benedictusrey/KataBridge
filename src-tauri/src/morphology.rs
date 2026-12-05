@@ -152,8 +152,6 @@ fn strip_id_prefixes_once(word: &str) -> Vec<String> {
                 if is_ascii_vowel(first) {
                     push(rem.to_string());
                     push(format!("k{rem}"));
-                } else if matches!(first, b'g' | b'h' | b'k') {
-                    push(rem.to_string());
                 } else {
                     push(rem.to_string());
                 }
@@ -225,10 +223,8 @@ fn strip_id_prefixes_once(word: &str) -> Vec<String> {
     if let Some(rem) = word.strip_prefix("ber") {
         push(rem.to_string());
     }
-    if word.starts_with("bel") {
-        if let Some(rem) = word.strip_prefix("bel") {
-            push(rem.to_string());
-        }
+    if let Some(rem) = word.strip_prefix("bel") {
+        push(rem.to_string());
     }
     if let Some(rem) = word.strip_prefix("be") {
         push(rem.to_string());

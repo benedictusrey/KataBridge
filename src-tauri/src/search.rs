@@ -1485,34 +1485,50 @@ fn fetch_contains(
             .lock()
             .map_err(|_| "user db mutex poisoned".to_string())?;
         let remaining = max_contains - out.len();
-        if let Ok(mut stmt) = user.prepare(
-            "SELECT e.id, e.headword, e.headword_norm, e.lang, e.definition
-             FROM imported_fts f
-             JOIN imported_entries e ON e.id = f.rowid
-             WHERE imported_fts MATCH ?1
-               AND e.headword_norm != ?2
-               AND e.headword_norm != ?3
-             LIMIT ?4",
-        ) {
-            if let Ok(rows) = stmt.query_map(
-                params![fts_expr, query_norm, exclude_alt, remaining as i64],
-                |r| {
-                    Ok(NeighborItem {
-                        id: r.get(0)?,
-                        headword: r.get(1)?,
-                        headword_norm: r.get(2)?,
-                        lang: r.get(3)?,
-                        origin: "imported".to_string(),
-                        preview: r.get(4)?,
-                    })
-                },
-            ) {
+        let imp_sql = match lang_filter {
+            Some(_) => {
+                "SELECT e.id, e.headword, e.headword_norm, e.lang, e.definition
+                 FROM imported_fts f
+                 JOIN imported_entries e ON e.id = f.rowid
+                 WHERE imported_fts MATCH ?1
+                   AND e.headword_norm != ?2
+                   AND e.headword_norm != ?3
+                   AND e.lang = ?4
+                 LIMIT ?5"
+            }
+            None => {
+                "SELECT e.id, e.headword, e.headword_norm, e.lang, e.definition
+                 FROM imported_fts f
+                 JOIN imported_entries e ON e.id = f.rowid
+                 WHERE imported_fts MATCH ?1
+                   AND e.headword_norm != ?2
+                   AND e.headword_norm != ?3
+                 LIMIT ?4"
+            }
+        };
+        if let Ok(mut stmt) = user.prepare(imp_sql) {
+            let map_row = |r: &rusqlite::Row<'_>| {
+                Ok(NeighborItem {
+                    id: r.get(0)?,
+                    headword: r.get(1)?,
+                    headword_norm: r.get(2)?,
+                    lang: r.get(3)?,
+                    origin: "imported".to_string(),
+                    preview: r.get(4)?,
+                })
+            };
+            let rows_res = match lang_filter {
+                Some(lang) => stmt.query_map(
+                    params![fts_expr, query_norm, exclude_alt, lang, remaining as i64],
+                    map_row,
+                ),
+                None => stmt.query_map(
+                    params![fts_expr, query_norm, exclude_alt, remaining as i64],
+                    map_row,
+                ),
+            };
+            if let Ok(rows) = rows_res {
                 for item in rows.flatten() {
-                    if let Some(lang) = lang_filter {
-                        if item.lang != lang {
-                            continue;
-                        }
-                    }
                     if seen.insert((item.headword_norm.clone(), item.lang.clone())) {
                         out.push(item);
                         if out.len() >= max_contains {
@@ -1529,18 +1545,19 @@ fn fetch_contains(
 
 fn next_prefix_bound(prefix: &str) -> Option<String> {
     let mut chars: Vec<char> = prefix.chars().collect();
-    let last = chars.pop()?;
-    let mut code = last as u32;
-    loop {
-        code = code.checked_add(1)?;
+    while let Some(last) = chars.pop() {
+        let mut code = (last as u32).checked_add(1)?;
         if (0xD800..=0xDFFF).contains(&code) {
             code = 0xE000;
         }
-        if let Some(next_ch) = char::from_u32(code) {
-            chars.push(next_ch);
-            return Some(chars.into_iter().collect());
+        if code <= char::MAX as u32 {
+            if let Some(next_ch) = char::from_u32(code) {
+                chars.push(next_ch);
+                return Some(chars.into_iter().collect());
+            }
         }
     }
+    None
 }
 
 fn collect_prefix_candidates(
@@ -2204,5 +2221,12 @@ mod tests {
 
         drop(db);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_next_prefix_bound_handles_max_unicode_without_hang() {
+        assert_eq!(next_prefix_bound("a\u{10FFFF}"), Some("b".to_string()));
+        assert_eq!(next_prefix_bound("\u{10FFFF}"), None);
+        assert_eq!(next_prefix_bound("ma"), Some("mb".to_string()));
     }
 }
