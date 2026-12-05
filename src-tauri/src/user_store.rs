@@ -38,7 +38,7 @@ impl Default for AppSettings {
             compact_mode: false,
             always_on_top: false,
             opacity: 1.0,
-            clipboard_monitor: false,
+            clipboard_monitor: true,
             auto_strip_non_alnum: true,
             show_phrases: true,
             show_contains: true,

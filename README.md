@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/katabridge-icon.png" alt="KataBridge icon" width="96" height="96" />
+</p>
+
 # KataBridge
 
 Offline-first Indonesian ↔ English desktop dictionary built with **Tauri v2**, **Rust**, **SQLite FTS5**, and the **Hallmark Almanac** UI—fast, compact, and open-source.
@@ -24,10 +28,10 @@ See [implementations.md](implementations.md) for the complete architecture, sche
 
 - **Offline-first dual-database engine**: Read-only `katabridge-core.db` (**489,099** entries, **1,162,422** senses, **230,054** KBBI VI senses in the compacted `full` profile; `275.11 MiB`) paired with WAL `user.db` for history, bookmarks, custom words, and imported packs.
 - **KBBI VI explanations on English & Indonesian lookups**: English searches show Indonesian translations, authoritative **KBBI Edisi VI** explanations, and separated English definitions cleanly in one sheet.
-- **Full & Compact modes**: Expandable two-pane Almanac workbench (`880×620`) or compact always-on-top lookup bar (`480×360`) with idle Recent/Saved quick chips, copy toast footer, theme toggle, and expandable details (`<details>`).
+- **Full & Compact modes**: Centered expandable two-pane Almanac workbench (`1040×700`) or compact always-on-top lookup bar (`500×400`) with idle Recent/Saved quick chips, copy toast footer, theme toggle, About dialog, and expandable details (`<details>`).
 - **Light & Dark themes**: OKLCH Almanac paper-ink palette with `system`, `light`, and `dark` mode support.
 - **Bilingual morphology & typo recovery**: Sastrawi root guard + Indonesian/English stemmers, compound space-split resolution, and bounded Levenshtein typo suggestions.
-- **Guarded clipboard monitor & custom packs**: Opt-in Win32 listener filters URLs/paths/tokens/multi-line blocks (`<= 64` chars, `<= 4` words); import `.jsonl` / `.tsv` packs via Data settings.
+- **Guarded clipboard monitor & custom packs**: Enabled by default (`Settings → Clipboard monitor` toggleable anytime); Win32 listener filters URLs/paths/tokens/multi-line blocks (`<= 64` chars, `<= 4` words); import `.jsonl` / `.tsv` packs via Data settings.
 
 ## Keyboard Shortcuts
 

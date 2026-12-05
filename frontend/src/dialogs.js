@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from './api.js';
 import { createIcon } from './icons.js';
 
 function el(tag, className, text) {
@@ -43,11 +44,16 @@ function makeField(labelText, control, { full = false, errorText = '' } = {}) {
   return { wrap, errEl };
 }
 
-function makeCheckboxRow(id, labelText, checked) {
+function makeCheckboxRow(id, labelText, checked, hintText = '') {
   const row = el('label', 'check-row');
   row.htmlFor = id;
-  row.appendChild(el('span', 'field-label', labelText));
-  const box = el('input');
+  const copy = el('div', 'check-copy');
+  copy.appendChild(el('span', 'field-label', labelText));
+  if (hintText) {
+    copy.appendChild(el('span', 'check-hint', hintText));
+  }
+  row.appendChild(copy);
+  const box = el('input', 'toggle-input');
   box.id = id;
   box.type = 'checkbox';
   box.checked = Boolean(checked);
@@ -73,6 +79,7 @@ export function createDialogControllers(api, store) {
   const customDialog = document.getElementById('dialog-custom-word');
   const settingsDialog = document.getElementById('dialog-settings');
   const dataDialog = document.getElementById('dialog-data');
+  const aboutDialog = document.getElementById('dialog-about');
 
   function openCustomWordDialog(seed = {}) {
     if (!customDialog) return;
@@ -271,8 +278,13 @@ export function createDialogControllers(api, store) {
     if (!settingsDialog) return;
     const s = store.getState().settings;
     const { body, foot } = buildDialogFrame(settingsDialog, 'settings-dialog-title', 'Settings');
+    foot.classList.add('dialog-foot-split');
 
-    const grid = el('div', 'form-grid');
+    const formatPct = (val) => `${Math.round((Number.parseFloat(val) || 1.0) * 100)}%`;
+
+    const secWindow = el('section', 'settings-section');
+    secWindow.appendChild(el('h3', 'settings-section-title', 'Appearance and window'));
+    const windowGrid = el('div', 'form-grid');
 
     const themeSelect = el('select', 'field-select');
     themeSelect.id = 'set-theme';
@@ -286,24 +298,81 @@ export function createDialogControllers(api, store) {
       themeSelect.appendChild(opt);
     }
     themeSelect.value = s.theme || 'system';
-    grid.appendChild(makeField('Theme', themeSelect).wrap);
+    windowGrid.appendChild(makeField('Theme', themeSelect).wrap);
 
-    const opacityInput = el('input', 'field-input');
+    const opacityRow = el('div', 'range-row');
+    const opacityInput = el('input', 'range-input');
     opacityInput.id = 'set-opacity';
     opacityInput.type = 'range';
     opacityInput.min = '0.5';
     opacityInput.max = '1.0';
     opacityInput.step = '0.05';
     opacityInput.value = String(s.opacity ?? 1.0);
-    grid.appendChild(makeField('Window opacity', opacityInput).wrap);
+    const opacityReadout = el('span', 'range-value', formatPct(opacityInput.value));
+    opacityInput.addEventListener('input', () => {
+      opacityReadout.textContent = formatPct(opacityInput.value);
+    });
+    opacityRow.appendChild(opacityInput);
+    opacityRow.appendChild(opacityReadout);
+    const opacityWrap = el('div', 'field');
+    const opacityLbl = el('label', 'field-label', 'Window opacity');
+    opacityLbl.htmlFor = 'set-opacity';
+    opacityWrap.appendChild(opacityLbl);
+    opacityWrap.appendChild(opacityRow);
+    windowGrid.appendChild(opacityWrap);
+    secWindow.appendChild(windowGrid);
 
+    const cCompact = makeCheckboxRow(
+      'set-compact',
+      'Compact mode',
+      s.compact_mode,
+      'Floating 500x400 always-on-top lookup bar'
+    );
+    const cTop = makeCheckboxRow(
+      'set-top',
+      'Always on top',
+      s.always_on_top,
+      'Keep full window pinned above other windows'
+    );
+    secWindow.appendChild(cCompact.row);
+    secWindow.appendChild(cTop.row);
+    body.appendChild(secWindow);
+
+    const secReading = el('section', 'settings-section');
+    secReading.appendChild(el('h3', 'settings-section-title', 'Lookup and reading'));
+
+    const cClip = makeCheckboxRow(
+      'set-clip',
+      'Clipboard monitor',
+      s.clipboard_monitor,
+      'Look up copied words automatically when filtered safe (Ctrl+Shift+C)'
+    );
+    const cStrip = makeCheckboxRow(
+      'set-strip',
+      'Strip non-alphanumeric edges',
+      s.auto_strip_non_alnum,
+      'Clean surrounding punctuation from pasted terms'
+    );
+    const cMono = makeCheckboxRow(
+      'set-mono',
+      'Bahasa Indonesia and KBBI VI explanations',
+      s.show_id_monolingual,
+      'Include authoritative KBBI VI definitions on English and Indonesian entries'
+    );
+    const cPhrases = makeCheckboxRow('set-phrases', 'Show bilingual phrases', s.show_phrases);
+    const cContains = makeCheckboxRow('set-contains', 'Show related entries', s.show_contains);
+    for (const c of [cClip, cStrip, cMono, cPhrases, cContains]) {
+      secReading.appendChild(c.row);
+    }
+
+    const readingGrid = el('div', 'form-grid');
     const wordsBeforeInput = el('input', 'field-input');
     wordsBeforeInput.id = 'set-words-before';
     wordsBeforeInput.type = 'number';
     wordsBeforeInput.min = '0';
     wordsBeforeInput.max = '50';
     wordsBeforeInput.value = String(s.words_before ?? 2);
-    grid.appendChild(makeField('Neighbors before', wordsBeforeInput).wrap);
+    readingGrid.appendChild(makeField('Neighbors before', wordsBeforeInput).wrap);
 
     const wordsAfterInput = el('input', 'field-input');
     wordsAfterInput.id = 'set-words-after';
@@ -311,7 +380,7 @@ export function createDialogControllers(api, store) {
     wordsAfterInput.min = '0';
     wordsAfterInput.max = '50';
     wordsAfterInput.value = String(s.words_after ?? 8);
-    grid.appendChild(makeField('Neighbors after', wordsAfterInput).wrap);
+    readingGrid.appendChild(makeField('Neighbors after', wordsAfterInput).wrap);
 
     const maxContainsInput = el('input', 'field-input');
     maxContainsInput.id = 'set-max-contains';
@@ -319,7 +388,7 @@ export function createDialogControllers(api, store) {
     maxContainsInput.min = '0';
     maxContainsInput.max = '50';
     maxContainsInput.value = String(s.max_contains ?? 10);
-    grid.appendChild(makeField('Max related entries', maxContainsInput).wrap);
+    readingGrid.appendChild(makeField('Max related entries', maxContainsInput).wrap);
 
     const maxHistoryInput = el('input', 'field-input');
     maxHistoryInput.id = 'set-max-history';
@@ -327,38 +396,57 @@ export function createDialogControllers(api, store) {
     maxHistoryInput.min = '0';
     maxHistoryInput.max = '200';
     maxHistoryInput.value = String(s.max_history ?? 30);
-    grid.appendChild(makeField('Max history items', maxHistoryInput).wrap);
+    readingGrid.appendChild(makeField('Max history items', maxHistoryInput).wrap);
+    secReading.appendChild(readingGrid);
+    body.appendChild(secReading);
 
-    const shortcutInput = el('input', 'field-input');
+    const secSystem = el('section', 'settings-section');
+    secSystem.appendChild(el('h3', 'settings-section-title', 'Shortcuts and updates'));
+    const systemGrid = el('div', 'form-grid');
+
+    const shortcutInput = el('input', 'field-input mono-input');
     shortcutInput.id = 'set-shortcut';
     shortcutInput.value = s.global_shortcut || '';
-    grid.appendChild(makeField('Global shortcut', shortcutInput).wrap);
+    systemGrid.appendChild(makeField('Global hotkey', shortcutInput).wrap);
 
     const manifestInput = el('input', 'field-input');
     manifestInput.id = 'set-manifest-url';
     manifestInput.placeholder = 'https://.../manifest.json';
     manifestInput.value = s.update_manifest_url || '';
-    grid.appendChild(makeField('Dataset update manifest URL', manifestInput).wrap);
-
-    body.appendChild(grid);
-
-    const checks = el('div');
-    const cCompact = makeCheckboxRow('set-compact', 'Compact mode', s.compact_mode);
-    const cTop = makeCheckboxRow('set-top', 'Always on top', s.always_on_top);
-    const cClip = makeCheckboxRow('set-clip', 'Clipboard monitor', s.clipboard_monitor);
-    const cStrip = makeCheckboxRow('set-strip', 'Strip non-alphanumeric edges', s.auto_strip_non_alnum);
-    const cPhrases = makeCheckboxRow('set-phrases', 'Show phrases', s.show_phrases);
-    const cContains = makeCheckboxRow('set-contains', 'Show related entries', s.show_contains);
-    const cMono = makeCheckboxRow('set-mono', 'Show Bahasa Indonesia definitions', s.show_id_monolingual);
-    for (const c of [cCompact, cTop, cClip, cStrip, cPhrases, cContains, cMono]) {
-      checks.appendChild(c.row);
-    }
-    body.appendChild(checks);
+    systemGrid.appendChild(makeField('Dataset update manifest URL', manifestInput).wrap);
+    secSystem.appendChild(systemGrid);
+    body.appendChild(secSystem);
 
     const statusBanner = el('div', 'dialog-status');
     statusBanner.hidden = true;
     body.appendChild(statusBanner);
 
+    const resetBtn = el('button', 'btn btn--ghost', 'Reset defaults');
+    resetBtn.type = 'button';
+    resetBtn.dataset.action = 'reset-settings-defaults';
+    resetBtn.addEventListener('click', () => {
+      themeSelect.value = DEFAULT_SETTINGS.theme;
+      opacityInput.value = String(DEFAULT_SETTINGS.opacity);
+      opacityReadout.textContent = formatPct(DEFAULT_SETTINGS.opacity);
+      cCompact.box.checked = Boolean(DEFAULT_SETTINGS.compact_mode);
+      cTop.box.checked = Boolean(DEFAULT_SETTINGS.always_on_top);
+      cClip.box.checked = Boolean(DEFAULT_SETTINGS.clipboard_monitor);
+      cStrip.box.checked = Boolean(DEFAULT_SETTINGS.auto_strip_non_alnum);
+      cMono.box.checked = Boolean(DEFAULT_SETTINGS.show_id_monolingual);
+      cPhrases.box.checked = Boolean(DEFAULT_SETTINGS.show_phrases);
+      cContains.box.checked = Boolean(DEFAULT_SETTINGS.show_contains);
+      wordsBeforeInput.value = String(DEFAULT_SETTINGS.words_before);
+      wordsAfterInput.value = String(DEFAULT_SETTINGS.words_after);
+      maxContainsInput.value = String(DEFAULT_SETTINGS.max_contains);
+      maxHistoryInput.value = String(DEFAULT_SETTINGS.max_history);
+      shortcutInput.value = DEFAULT_SETTINGS.global_shortcut;
+      manifestInput.value = DEFAULT_SETTINGS.update_manifest_url;
+      statusBanner.textContent = 'Default values loaded. Click Save settings to apply.';
+      statusBanner.className = 'dialog-status';
+      statusBanner.hidden = false;
+    });
+
+    const rightActions = el('div', 'toolbar-actions');
     const cancelBtn = el('button', 'btn', 'Cancel');
     cancelBtn.type = 'button';
     cancelBtn.addEventListener('click', () => settingsDialog.close());
@@ -396,8 +484,10 @@ export function createDialogControllers(api, store) {
       }
     });
 
-    foot.appendChild(cancelBtn);
-    foot.appendChild(saveBtn);
+    rightActions.appendChild(cancelBtn);
+    rightActions.appendChild(saveBtn);
+    foot.appendChild(resetBtn);
+    foot.appendChild(rightActions);
     if (!settingsDialog.open) settingsDialog.showModal();
   }
 
@@ -545,9 +635,98 @@ export function createDialogControllers(api, store) {
     if (!dataDialog.open) dataDialog.showModal();
   }
 
+  async function openAboutDialog() {
+    if (!aboutDialog) return;
+    if (!store.getState().stats) {
+      await store.refreshStats().catch(() => {});
+    }
+    const { stats } = store.getState();
+    const { body, foot } = buildDialogFrame(aboutDialog, 'about-dialog-title', 'About KataBridge');
+
+    const brand = el('div', 'about-brand');
+    const icon = el('img', 'about-icon');
+    icon.src = '/icon.png';
+    icon.alt = 'KataBridge icon';
+    icon.width = 52;
+    icon.height = 52;
+    brand.appendChild(icon);
+
+    const copy = el('div', 'about-copy');
+    const titleRow = el('div', 'about-title-row');
+    titleRow.appendChild(el('h3', 'about-name', 'KataBridge'));
+    titleRow.appendChild(el('span', 'about-version', 'v1.0.0'));
+    copy.appendChild(titleRow);
+    copy.appendChild(
+      el(
+        'p',
+        'state-copy',
+        'Offline Indonesian and English desktop lexicon powered by Rust, SQLite FTS5, Sastrawi morphology, and KBBI Edisi VI explanations.'
+      )
+    );
+    brand.appendChild(copy);
+    body.appendChild(brand);
+
+    if (stats) {
+      const table = el('table', 'stats-table');
+      const tbody = el('tbody');
+      const rows = [
+        ['Total core entries', stats.entries_total.toLocaleString()],
+        ['KBBI VI definitions', (stats.senses_kbbi_v6 || 0).toLocaleString()],
+        ['Bilingual phrases', stats.phrases.toLocaleString()],
+        ['Edition', stats.edition || stats.profile || 'full'],
+      ];
+      for (const [label, val] of rows) {
+        const tr = el('tr');
+        tr.appendChild(el('td', null, label));
+        tr.appendChild(el('td', 'num', val));
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      body.appendChild(table);
+    }
+
+    const shortcutsSec = el('section', 'settings-section');
+    shortcutsSec.appendChild(el('h3', 'settings-section-title', 'Keyboard shortcuts'));
+    const shortcutGrid = el('div', 'about-shortcuts');
+    for (const [keys, desc] of [
+      ['Ctrl+K', 'Focus search'],
+      ['Ctrl+Shift+M', 'Toggle Compact mode'],
+      ['Ctrl+Shift+C', 'Toggle Clipboard monitor'],
+      ['Ctrl+Alt+D', 'Global summon hotkey'],
+      ['Ctrl+D', 'Bookmark active word'],
+      ['Esc', 'Clear search or hide to tray'],
+    ]) {
+      const row = el('div', 'about-shortcut-row');
+      row.appendChild(el('kbd', 'about-kbd', keys));
+      row.appendChild(el('span', null, desc));
+      shortcutGrid.appendChild(row);
+    }
+    shortcutsSec.appendChild(shortcutGrid);
+    body.appendChild(shortcutsSec);
+
+    const licenseSec = el('section', 'settings-section');
+    licenseSec.appendChild(el('h3', 'settings-section-title', 'Licenses and corpus'));
+    licenseSec.appendChild(
+      el(
+        'p',
+        'state-copy',
+        'Application source licensed under MIT. Lexical corpus combines open-source Wiktionary, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia, and Outparse datasets with the KBBI Edisi VI reference corpus (Kemendikdasmen RI via Definisi/kbbi).'
+      )
+    );
+    body.appendChild(licenseSec);
+
+    const closeBtn = el('button', 'btn btn--primary', 'Close');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => aboutDialog.close());
+    foot.appendChild(closeBtn);
+
+    if (!aboutDialog.open) aboutDialog.showModal();
+  }
+
   return {
     openCustomWordDialog,
     openSettingsDialog,
     openDataDialog,
+    openAboutDialog,
   };
 }

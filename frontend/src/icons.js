@@ -63,6 +63,11 @@ const ICON_PATHS = {
   edit: [
     { tag: 'path', attrs: { d: 'M11.2 2.8l2 2L5.5 12.5 3 13l.5-2.5z' } },
   ],
+  info: [
+    { tag: 'circle', attrs: { cx: '8', cy: '8', r: '6' } },
+    { tag: 'path', attrs: { d: 'M8 7.5v4' } },
+    { tag: 'circle', attrs: { cx: '8', cy: '5', r: '0.6', fill: 'currentColor' } },
+  ],
 };
 
 /**

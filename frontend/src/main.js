@@ -176,6 +176,9 @@ async function bootstrap() {
     onOpenData() {
       dialogs.openDataDialog();
     },
+    onOpenAbout() {
+      dialogs.openAboutDialog();
+    },
   };
 
   store.subscribe((state) => {
@@ -246,6 +249,9 @@ async function bootstrap() {
     }),
     api.listenEvent('clipboard-monitor-changed', (enabled) => {
       store.setClipboardMonitorFromEvent(enabled);
+    }),
+    api.listenEvent('open-about', () => {
+      dialogs.openAboutDialog();
     }),
   ]);
 

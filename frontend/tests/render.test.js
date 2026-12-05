@@ -843,3 +843,73 @@ test('test_humanized_sources_css_hygiene_and_compact_idle_statusbar', () => {
   expandBtn.click();
   assert.equal(compactToggles, 1);
 });
+
+test('test_brand_icon_about_dialog_and_enhanced_settings_reset', async () => {
+  const dom = new JSDOM(
+    '<!doctype html><html><body><div id="app"></div>' +
+      '<dialog id="dialog-custom-word"></dialog>' +
+      '<dialog id="dialog-settings"></dialog>' +
+      '<dialog id="dialog-data"></dialog>' +
+      '<dialog id="dialog-about"></dialog>' +
+      '</body></html>'
+  );
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+
+  for (const dlg of dom.window.document.querySelectorAll('dialog')) {
+    dlg.showModal = function showModal() { this.open = true; };
+    dlg.close = function close() { this.open = false; };
+  }
+
+  let aboutOpened = 0;
+  const root = dom.window.document.getElementById('app');
+  renderApp(root, baseState({ compactMode: false }), {
+    onOpenAbout: () => { aboutOpened += 1; },
+  });
+
+  const brandIcon = root.querySelector('.brand-mark .wordmark-icon');
+  assert.ok(brandIcon, 'toolbar renders KataBridge brand icon');
+  assert.match(brandIcon.getAttribute('src') || '', /icon\.png/);
+
+  const aboutBtn = root.querySelector('[data-action="open-about"]');
+  assert.ok(aboutBtn, 'toolbar includes About KataBridge icon button');
+  aboutBtn.click();
+  assert.equal(aboutOpened, 1);
+
+  const fakeApi = {
+    isTauri: false,
+    async getSettings() { return { theme: 'dark', clipboard_monitor: false, opacity: 0.75 }; },
+    async updateSettings(next) { return next; },
+    async listHistory() { return []; },
+    async listBookmarks() { return []; },
+    async listCustomWords() { return []; },
+    async getDictionaryStats() {
+      return { entries_total: 489099, senses_kbbi_v6: 230054, phrases: 34022, profile: 'full' };
+    },
+  };
+  const store = createStore(fakeApi);
+  await store.init();
+  const dialogs = createDialogControllers(fakeApi, store);
+
+  await dialogs.openAboutDialog();
+  const aboutDlg = dom.window.document.getElementById('dialog-about');
+  assert.equal(aboutDlg.open, true);
+  assert.match(aboutDlg.textContent, /About KataBridge/);
+  assert.match(aboutDlg.textContent, /v1\.0\.0/);
+  assert.match(aboutDlg.textContent, /489,099/);
+  assert.ok(aboutDlg.querySelector('.about-icon'), 'About dialog renders KataBridge icon');
+  aboutDlg.close();
+
+  dialogs.openSettingsDialog();
+  const settingsDlg = dom.window.document.getElementById('dialog-settings');
+  assert.equal(settingsDlg.open, true);
+  assert.equal(settingsDlg.querySelectorAll('.settings-section').length, 3, 'Settings organized into 3 clean Almanac sections');
+  assert.equal(settingsDlg.querySelector('#set-clip').checked, false);
+
+  const resetBtn = settingsDlg.querySelector('[data-action="reset-settings-defaults"]');
+  assert.ok(resetBtn, 'Settings dialog includes Reset defaults button');
+  resetBtn.click();
+  assert.equal(settingsDlg.querySelector('#set-theme').value, 'system');
+  assert.equal(settingsDlg.querySelector('#set-clip').checked, true, 'reset restores clipboard_monitor default to true');
+  assert.equal(settingsDlg.querySelector('.range-value').textContent, '100%');
+});

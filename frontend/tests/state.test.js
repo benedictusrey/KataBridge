@@ -456,6 +456,7 @@ test('test_cycle_direction_and_switch_and_search_updates_store', async () => {
 
 test('test_mock_api_supports_modern_entries_and_alternate_lang_match', async () => {
   const api = createMockApi();
+  assert.equal((await api.getSettings()).clipboard_monitor, true, 'clipboard monitor must be enabled by default');
   for (const term of ['anytime', 'daring', 'gabut']) {
     const res = await api.searchDictionary(term, 'auto', false);
     assert.ok(res.exact_entry, `mockApi must include ${term}`);

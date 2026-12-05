@@ -115,8 +115,16 @@ export function renderToolbar(container, state, callbacks = {}) {
   if (!input) {
     container.replaceChildren();
 
-    const wordmark = el('span', 'wordmark', 'KataBridge');
-    container.appendChild(wordmark);
+    const brandMark = el('div', 'brand-mark');
+    const brandIcon = el('img', 'wordmark-icon');
+    brandIcon.src = '/icon.png';
+    brandIcon.alt = '';
+    brandIcon.width = 22;
+    brandIcon.height = 22;
+    brandIcon.decoding = 'async';
+    brandMark.appendChild(brandIcon);
+    brandMark.appendChild(el('span', 'wordmark', 'KataBridge'));
+    container.appendChild(brandMark);
 
     const searchWrap = el('div', 'search-wrap');
     const searchIcon = el('span', 'search-icon');
@@ -227,6 +235,15 @@ export function renderToolbar(container, state, callbacks = {}) {
         title: 'Settings',
         dataset: { action: 'open-settings' },
         onClick: () => callbacks.onOpenSettings?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        iconName: 'info',
+        className: 'icon-btn',
+        title: 'About KataBridge',
+        dataset: { action: 'open-about' },
+        onClick: () => callbacks.onOpenAbout?.(),
       })
     );
     container.appendChild(actions);

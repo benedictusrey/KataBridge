@@ -214,9 +214,9 @@ fn apply_compact_mode_window(
                     }
                 }
             }
-            win.set_min_size(Some(LogicalSize::new(380u32, 260u32)))
+            win.set_min_size(Some(LogicalSize::new(400u32, 280u32)))
                 .map_err(|e| format!("failed to set compact min_size: {e}"))?;
-            win.set_size(LogicalSize::new(480u32, 360u32))
+            win.set_size(LogicalSize::new(500u32, 400u32))
                 .map_err(|e| format!("failed to set compact window size: {e}"))?;
             win.set_always_on_top(true)
                 .map_err(|e| format!("failed to enable always_on_top: {e}"))?;
@@ -226,10 +226,10 @@ fn apply_compact_mode_window(
                 .lock()
                 .ok()
                 .and_then(|g| *g)
-                .unwrap_or((880, 620));
-            let target_w = w.max(640);
-            let target_h = h.max(460);
-            win.set_min_size(Some(LogicalSize::new(640u32, 460u32)))
+                .unwrap_or((1040, 700));
+            let target_w = w.max(720);
+            let target_h = h.max(500);
+            win.set_min_size(Some(LogicalSize::new(720u32, 500u32)))
                 .map_err(|e| format!("failed to restore full min_size: {e}"))?;
             win.set_size(LogicalSize::new(target_w, target_h))
                 .map_err(|e| format!("failed to restore full window size: {e}"))?;
@@ -742,6 +742,7 @@ pub fn run() {
 
             if let Some(win) = app.get_webview_window("main") {
                 apply_window_opacity(&win, initial_opacity);
+                let _ = win.center();
             }
 
             clipboard::spawn_clipboard_watcher(
@@ -761,10 +762,18 @@ pub fn run() {
             let clipboard_item =
                 MenuItemBuilder::with_id("tray_clipboard", "Toggle Clipboard Monitor")
                     .build(app)?;
+            let about_item =
+                MenuItemBuilder::with_id("tray_about", "About KataBridge").build(app)?;
             let quit_item = MenuItemBuilder::with_id("tray_quit", "Quit").build(app)?;
 
             let tray_menu = MenuBuilder::new(app)
-                .items(&[&show_hide_item, &compact_item, &clipboard_item, &quit_item])
+                .items(&[
+                    &show_hide_item,
+                    &compact_item,
+                    &clipboard_item,
+                    &about_item,
+                    &quit_item,
+                ])
                 .build()?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -791,6 +800,12 @@ pub fn run() {
                             let _ = user_store::save_settings(&state.settings_path, &guard);
                         }
                         let _ = app.emit("clipboard-monitor-changed", next);
+                    }
+                    "tray_about" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            show_and_focus_window(&win);
+                        }
+                        let _ = app.emit("open-about", ());
                     }
                     "tray_quit" => {
                         app.exit(0);
