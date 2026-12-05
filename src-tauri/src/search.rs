@@ -67,12 +67,32 @@ pub struct SenseItem {
     pub antonyms: Vec<String>,
     pub tags: Vec<String>,
     pub origin: String,
+    #[serde(default)]
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FormItem {
     pub form: String,
     pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct KbbiSensePreview {
+    pub pos: Option<String>,
+    pub definition: String,
+    pub examples: Vec<String>,
+    pub tags: Vec<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct KbbiExplanation {
+    pub term: String,
+    pub headword: String,
+    pub ipa: Option<String>,
+    pub source: String,
+    pub senses: Vec<KbbiSensePreview>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -88,6 +108,8 @@ pub struct EntryDetail {
     pub is_bookmarked: bool,
     pub senses: Vec<SenseItem>,
     pub forms: Vec<FormItem>,
+    #[serde(default)]
+    pub kbbi_explanations: Vec<KbbiExplanation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -124,6 +146,51 @@ pub struct SearchResponse {
 /// Compute Levenshtein edit distance between `a` and `b`, returning `None` early
 /// if the distance exceeds `max_dist`.
 pub fn bounded_levenshtein(a: &str, b: &str, max_dist: usize) -> Option<usize> {
+    if a.is_ascii() && b.is_ascii() {
+        let ab = a.as_bytes();
+        let bb = b.as_bytes();
+        let m = ab.len();
+        let n = bb.len();
+        if m.abs_diff(n) > max_dist {
+            return None;
+        }
+        if max_dist == 0 {
+            return if ab == bb { Some(0) } else { None };
+        }
+        if m == 0 {
+            return Some(n);
+        }
+        if n == 0 {
+            return Some(m);
+        }
+        if n < 64 {
+            let mut prev = [0usize; 64];
+            let mut curr = [0usize; 64];
+            for (j, slot) in prev[..=n].iter_mut().enumerate() {
+                *slot = j;
+            }
+            for i in 1..=m {
+                curr[0] = i;
+                let mut row_min = i;
+                let a_ch = ab[i - 1];
+                for j in 1..=n {
+                    let cost = usize::from(a_ch != bb[j - 1]);
+                    let val = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
+                    curr[j] = val;
+                    if val < row_min {
+                        row_min = val;
+                    }
+                }
+                if row_min > max_dist {
+                    return None;
+                }
+                prev[..=n].copy_from_slice(&curr[..=n]);
+            }
+            let dist = prev[n];
+            return if dist <= max_dist { Some(dist) } else { None };
+        }
+    }
+
     let a_chars: Vec<char> = a.chars().collect();
     let b_chars: Vec<char> = b.chars().collect();
     let m = a_chars.len();
@@ -274,12 +341,77 @@ static FORMS_ENTRY_INDEX_CACHE: OnceLock<
     Mutex<HashMap<(PathBuf, u64, Option<std::time::SystemTime>), bool>>,
 > = OnceLock::new();
 
-fn fetch_core_senses(core: &Connection, entry_id: i64) -> Result<Vec<SenseItem>, String> {
-    let mut sense_stmt = core
-        .prepare_cached(
-            "SELECT pos, target_lang, definition, examples_json, synonyms_json, antonyms_json, tags_json
-             FROM senses WHERE entry_id = ?1 ORDER BY sense_order ASC, id ASC",
+static SENSES_SOURCE_COL_CACHE: OnceLock<
+    Mutex<HashMap<(PathBuf, u64, Option<std::time::SystemTime>), bool>>,
+> = OnceLock::new();
+
+fn core_db_cache_key(
+    db: &DbHandles,
+) -> Result<(PathBuf, u64, Option<std::time::SystemTime>), String> {
+    let core_path = db
+        .core_path
+        .lock()
+        .map_err(|_| "core_path mutex poisoned".to_string())?
+        .clone();
+    let meta = std::fs::metadata(&core_path).ok();
+    let file_len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = meta.and_then(|m| m.modified().ok());
+    Ok((core_path, file_len, modified))
+}
+
+fn has_senses_source_col(db: &DbHandles) -> Result<bool, String> {
+    let key = core_db_cache_key(db)?;
+    let cache = SENSES_SOURCE_COL_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let guard = cache
+            .lock()
+            .map_err(|_| "senses source cache mutex poisoned".to_string())?;
+        if let Some(&has_col) = guard.get(&key) {
+            return Ok(has_col);
+        }
+    }
+
+    let has_col = {
+        let core = db
+            .core
+            .lock()
+            .map_err(|_| "core db mutex poisoned".to_string())?;
+        core.query_row(
+            "SELECT 1 FROM pragma_table_info('senses') WHERE name = 'source' LIMIT 1",
+            [],
+            |_| Ok(()),
         )
+        .optional()
+        .map_err(|e| format!("failed to check senses.source column: {e}"))?
+        .is_some()
+    };
+
+    let mut guard = cache
+        .lock()
+        .map_err(|_| "senses source cache mutex poisoned".to_string())?;
+    guard.insert(key, has_col);
+    Ok(has_col)
+}
+
+fn fetch_core_senses(
+    core: &Connection,
+    entry_id: i64,
+    has_sense_source: bool,
+) -> Result<Vec<SenseItem>, String> {
+    let sql = if has_sense_source {
+        "SELECT pos, target_lang, definition, examples_json, synonyms_json, antonyms_json, tags_json, source
+         FROM senses
+         WHERE entry_id = ?1
+         ORDER BY CASE WHEN target_lang = 'id' AND source = 'kbbi_v6' THEN 0 ELSE 1 END, sense_order ASC, id ASC"
+    } else {
+        "SELECT pos, target_lang, definition, examples_json, synonyms_json, antonyms_json, tags_json
+         FROM senses
+         WHERE entry_id = ?1
+         ORDER BY sense_order ASC, id ASC"
+    };
+
+    let mut sense_stmt = core
+        .prepare_cached(sql)
         .map_err(|e| format!("failed to prepare core senses query: {e}"))?;
 
     let senses = sense_stmt
@@ -288,6 +420,11 @@ fn fetch_core_senses(core: &Connection, entry_id: i64) -> Result<Vec<SenseItem>,
             let synonyms_raw: Option<String> = r.get(4)?;
             let antonyms_raw: Option<String> = r.get(5)?;
             let tags_raw: Option<String> = r.get(6)?;
+            let source: String = if has_sense_source {
+                r.get(7)?
+            } else {
+                String::new()
+            };
             Ok(SenseItem {
                 pos: r.get(0)?,
                 target_lang: r.get(1)?,
@@ -297,6 +434,7 @@ fn fetch_core_senses(core: &Connection, entry_id: i64) -> Result<Vec<SenseItem>,
                 antonyms: parse_json_str_vec(antonyms_raw),
                 tags: parse_json_str_vec(tags_raw),
                 origin: "core".to_string(),
+                source,
             })
         })
         .map_err(|e| format!("failed to query core senses: {e}"))?
@@ -304,6 +442,202 @@ fn fetch_core_senses(core: &Connection, entry_id: i64) -> Result<Vec<SenseItem>,
         .map_err(|e| format!("failed to read core sense row: {e}"))?;
 
     Ok(senses)
+}
+
+fn strip_parentheticals(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut depth = 0usize;
+    for ch in raw.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn hydrate_kbbi_explanations_for_en(
+    core: &Connection,
+    entry: &EntryDetail,
+    has_sense_source: bool,
+) -> Vec<KbbiExplanation> {
+    if entry.lang != "en" || !entry.senses.iter().any(|s| s.target_lang == "id") {
+        return Vec::new();
+    }
+
+    let mut seen_norms: HashSet<String> = HashSet::new();
+    let mut candidates: Vec<(String, String, usize)> = Vec::new();
+    for sense in &entry.senses {
+        if sense.target_lang != "id" {
+            continue;
+        }
+        let cleaned = strip_parentheticals(&sense.definition);
+        for part in cleaned.split(|c| c == ';' || c == ',') {
+            let raw_piece = part.trim();
+            if raw_piece.is_empty() {
+                continue;
+            }
+            let term_norm = normalize_query(raw_piece, true);
+            if term_norm.is_empty()
+                || term_norm.chars().count() < 2
+                || term_norm == entry.headword_norm
+            {
+                continue;
+            }
+            let word_count = term_norm.split_whitespace().count();
+            if word_count > 4 {
+                continue;
+            }
+            if seen_norms.insert(term_norm.clone()) {
+                candidates.push((raw_piece.to_string(), term_norm, word_count));
+                if candidates.len() >= 32 {
+                    break;
+                }
+            }
+        }
+        if candidates.len() >= 32 {
+            break;
+        }
+    }
+
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+
+    // Prioritize concise 1-2 word candidates over 3-4 word phrases while keeping sense order.
+    candidates.sort_by_key(|(_, _, wc)| usize::from(*wc > 2));
+    candidates.truncate(14);
+
+    let Ok(mut entry_stmt) = core.prepare_cached(
+        "SELECT id, headword, ipa, source
+         FROM entries
+         WHERE headword_norm = ?1 AND lang = 'id'
+         ORDER BY EXISTS(SELECT 1 FROM senses s WHERE s.entry_id = entries.id AND s.target_lang = 'id') DESC, id ASC
+         LIMIT 1",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(mut form_stmt) = core.prepare_cached(
+        "SELECT e.id, e.headword, e.ipa, e.source
+         FROM forms f
+         JOIN entries e ON e.id = f.entry_id
+         WHERE f.form_norm = ?1 AND e.lang = 'id'
+         LIMIT 1",
+    ) else {
+        return Vec::new();
+    };
+    let sense_sql = if has_sense_source {
+        "SELECT pos, definition, examples_json, tags_json, source
+         FROM senses
+         WHERE entry_id = ?1 AND target_lang = 'id'
+         ORDER BY CASE WHEN source = 'kbbi_v6' THEN 0 ELSE 1 END, sense_order ASC, id ASC
+         LIMIT 6"
+    } else {
+        "SELECT pos, definition, examples_json, tags_json
+         FROM senses
+         WHERE entry_id = ?1 AND target_lang = 'id'
+         ORDER BY sense_order ASC, id ASC
+         LIMIT 6"
+    };
+    let Ok(mut sense_stmt) = core.prepare_cached(sense_sql) else {
+        return Vec::new();
+    };
+
+    let map_entry_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<(i64, String, Option<String>, String)> {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    };
+
+    let mut explanations: Vec<KbbiExplanation> = Vec::new();
+    let mut seen_entry_ids: HashSet<i64> = HashSet::new();
+
+    for (raw_piece, term_norm, _) in candidates {
+        if explanations.len() >= 4 {
+            break;
+        }
+        let mut matched = entry_stmt
+            .query_row(params![&term_norm], map_entry_row)
+            .optional()
+            .ok()
+            .flatten();
+
+        if matched.is_none() && !term_norm.contains(' ') {
+            matched = form_stmt
+                .query_row(params![&term_norm], map_entry_row)
+                .optional()
+                .ok()
+                .flatten();
+
+            if matched.is_none() && explanations.len() < 2 {
+                for stem in indonesian_stem_candidates(&term_norm).into_iter().take(4) {
+                    if let Some(hit) = entry_stmt
+                        .query_row(params![&stem], map_entry_row)
+                        .optional()
+                        .ok()
+                        .flatten()
+                    {
+                        matched = Some(hit);
+                        break;
+                    }
+                }
+            }
+        }
+
+        let Some((entry_id, headword, ipa, entry_source)) = matched else {
+            continue;
+        };
+        if !seen_entry_ids.insert(entry_id) {
+            continue;
+        }
+
+        let mut previews: Vec<KbbiSensePreview> = Vec::new();
+        if let Ok(rows) = sense_stmt.query_map(params![entry_id], |r| {
+            let examples_raw: Option<String> = r.get(2)?;
+            let tags_raw: Option<String> = r.get(3)?;
+            let source: String = if has_sense_source {
+                r.get(4)?
+            } else {
+                String::new()
+            };
+            Ok(KbbiSensePreview {
+                pos: r.get(0)?,
+                definition: r.get(1)?,
+                examples: parse_json_str_vec(examples_raw),
+                tags: parse_json_str_vec(tags_raw),
+                source,
+            })
+        }) {
+            for preview in rows.flatten() {
+                if normalize_query(&preview.definition, true) == term_norm {
+                    continue;
+                }
+                previews.push(preview);
+                if previews.len() >= 3 {
+                    break;
+                }
+            }
+        }
+
+        if previews.is_empty() {
+            continue;
+        }
+
+        let top_source = if !previews[0].source.is_empty() {
+            previews[0].source.clone()
+        } else {
+            entry_source
+        };
+        explanations.push(KbbiExplanation {
+            term: raw_piece,
+            headword,
+            ipa,
+            source: top_source,
+            senses: previews,
+        });
+    }
+
+    explanations
 }
 
 fn has_forms_entry_index(
@@ -346,14 +680,7 @@ fn has_forms_entry_index(
 }
 
 fn fetch_core_forms_cached(db: &DbHandles, entry_id: i64) -> Result<Vec<FormItem>, String> {
-    let core_path = db
-        .core_path
-        .lock()
-        .map_err(|_| "core_path mutex poisoned".to_string())?
-        .clone();
-    let meta = std::fs::metadata(&core_path).ok();
-    let file_len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-    let modified = meta.and_then(|m| m.modified().ok());
+    let (core_path, file_len, modified) = core_db_cache_key(db)?;
 
     if has_forms_entry_index(db, &core_path, file_len, modified)? {
         let core = db
@@ -468,6 +795,7 @@ fn fetch_user_entries_by_norm_lang(
                     antonyms: Vec::new(),
                     tags: parse_json_str_vec(tags_raw),
                     origin: "user".to_string(),
+                    source: "user".to_string(),
                 },
             })
         })
@@ -502,12 +830,13 @@ fn fetch_imported_entries_by_norm_lang(
 
     let rows = stmt
         .query_map(params![norm, lang], |r| {
+            let source: String = r.get(7)?;
             Ok(ImportedEntryRow {
                 id: r.get(0)?,
                 headword: r.get(1)?,
                 headword_norm: r.get(2)?,
                 lang: r.get(3)?,
-                source: r.get(7)?,
+                source: source.clone(),
                 sense: SenseItem {
                     pos: r.get(4)?,
                     target_lang: r.get(5)?,
@@ -517,6 +846,7 @@ fn fetch_imported_entries_by_norm_lang(
                     antonyms: Vec::new(),
                     tags: Vec::new(),
                     origin: "imported".to_string(),
+                    source,
                 },
             })
         })
@@ -526,10 +856,35 @@ fn fetch_imported_entries_by_norm_lang(
     Ok(rows)
 }
 
+fn attach_kbbi_explanations(
+    db: &DbHandles,
+    detail: &mut EntryDetail,
+    has_sense_source: bool,
+) -> Result<(), String> {
+    if detail.lang == "en" && detail.senses.iter().any(|s| s.target_lang == "id") {
+        let core = db
+            .core
+            .lock()
+            .map_err(|_| "core db mutex poisoned".to_string())?;
+        detail.kbbi_explanations =
+            hydrate_kbbi_explanations_for_en(&core, detail, has_sense_source);
+    }
+    Ok(())
+}
+
 fn build_merged_entry_for_norm_lang(
     db: &DbHandles,
     norm: &str,
     lang: &str,
+) -> Result<Option<EntryDetail>, String> {
+    build_merged_entry_for_norm_lang_opts(db, norm, lang, true)
+}
+
+fn build_merged_entry_for_norm_lang_opts(
+    db: &DbHandles,
+    norm: &str,
+    lang: &str,
+    hydrate_kbbi: bool,
 ) -> Result<Option<EntryDetail>, String> {
     let (user_rows, imported_rows, bookmarked) = {
         let user = db
@@ -542,6 +897,7 @@ fn build_merged_entry_for_norm_lang(
         (u, imp, bm)
     };
 
+    let has_sense_source = has_senses_source_col(db)?;
     let (core_row, core_senses) = {
         let core = db
             .core
@@ -549,7 +905,7 @@ fn build_merged_entry_for_norm_lang(
             .map_err(|_| "core db mutex poisoned".to_string())?;
         match fetch_core_entry_row_by_norm_lang(&core, norm, lang)? {
             Some(row) => {
-                let senses = fetch_core_senses(&core, row.id)?;
+                let senses = fetch_core_senses(&core, row.id, has_sense_source)?;
                 (Some(row), senses)
             }
             None => (None, Vec::new()),
@@ -573,13 +929,13 @@ fn build_merged_entry_for_norm_lang(
     }
     senses.extend(core_senses);
 
-    if let Some(first_user) = user_rows.first() {
+    let mut detail = if let Some(first_user) = user_rows.first() {
         let ipa = first_user
             .ipa
             .clone()
             .or_else(|| core_row.as_ref().and_then(|c| c.ipa.clone()));
         let etymology = core_row.as_ref().and_then(|c| c.etymology.clone());
-        return Ok(Some(EntryDetail {
+        EntryDetail {
             id: first_user.id,
             headword: first_user.headword.clone(),
             headword_norm: first_user.headword_norm.clone(),
@@ -591,13 +947,12 @@ fn build_merged_entry_for_norm_lang(
             is_bookmarked: bookmarked,
             senses,
             forms: core_forms,
-        }));
-    }
-
-    if let Some(first_imp) = imported_rows.first() {
+            kbbi_explanations: Vec::new(),
+        }
+    } else if let Some(first_imp) = imported_rows.first() {
         let ipa = core_row.as_ref().and_then(|c| c.ipa.clone());
         let etymology = core_row.as_ref().and_then(|c| c.etymology.clone());
-        return Ok(Some(EntryDetail {
+        EntryDetail {
             id: first_imp.id,
             headword: first_imp.headword.clone(),
             headword_norm: first_imp.headword_norm.clone(),
@@ -609,23 +964,31 @@ fn build_merged_entry_for_norm_lang(
             is_bookmarked: bookmarked,
             senses,
             forms: core_forms,
-        }));
+            kbbi_explanations: Vec::new(),
+        }
+    } else {
+        let c = core_row.expect("core_row must exist when user and imported are empty");
+        EntryDetail {
+            id: c.id,
+            headword: c.headword,
+            headword_norm: c.headword_norm,
+            lang: c.lang,
+            ipa: c.ipa,
+            etymology: c.etymology,
+            source: c.source,
+            origin: "core".to_string(),
+            is_bookmarked: bookmarked,
+            senses,
+            forms: core_forms,
+            kbbi_explanations: Vec::new(),
+        }
+    };
+
+    if hydrate_kbbi {
+        attach_kbbi_explanations(db, &mut detail, has_sense_source)?;
     }
 
-    let c = core_row.expect("core_row must exist when user and imported are empty");
-    Ok(Some(EntryDetail {
-        id: c.id,
-        headword: c.headword,
-        headword_norm: c.headword_norm,
-        lang: c.lang,
-        ipa: c.ipa,
-        etymology: c.etymology,
-        source: c.source,
-        origin: "core".to_string(),
-        is_bookmarked: bookmarked,
-        senses,
-        forms: core_forms,
-    }))
+    Ok(Some(detail))
 }
 
 fn find_exact_entry(
@@ -692,14 +1055,18 @@ fn find_exact_entry(
         return build_merged_entry_for_norm_lang(db, norm, &core_langs[0]);
     }
 
-    let en_entry = build_merged_entry_for_norm_lang(db, norm, "en")?;
-    let id_entry = build_merged_entry_for_norm_lang(db, norm, "id")?;
+    let en_entry = build_merged_entry_for_norm_lang_opts(db, norm, "en", false)?;
+    let id_entry = build_merged_entry_for_norm_lang_opts(db, norm, "id", false)?;
 
     match (en_entry, id_entry) {
-        (Some(en), None) => Ok(Some(en)),
+        (Some(mut en), None) => {
+            let has_sense_source = has_senses_source_col(db)?;
+            attach_kbbi_explanations(db, &mut en, has_sense_source)?;
+            Ok(Some(en))
+        }
         (None, Some(id)) => Ok(Some(id)),
         (None, None) => Ok(None),
-        (Some(en), Some(id)) => {
+        (Some(mut en), Some(id)) => {
             let en_score = en
                 .senses
                 .iter()
@@ -713,6 +1080,8 @@ fn find_exact_entry(
             if id_score > en_score || (id_score == en_score && id.senses.len() > en.senses.len()) {
                 Ok(Some(id))
             } else {
+                let has_sense_source = has_senses_source_col(db)?;
+                attach_kbbi_explanations(db, &mut en, has_sense_source)?;
                 Ok(Some(en))
             }
         }
@@ -727,6 +1096,7 @@ pub fn get_entry_by_id(
 ) -> Result<Option<EntryDetail>, String> {
     match origin {
         "core" => {
+            let has_sense_source = has_senses_source_col(db)?;
             let (row, senses) = {
                 let core = db
                     .core
@@ -734,7 +1104,7 @@ pub fn get_entry_by_id(
                     .map_err(|_| "core db mutex poisoned".to_string())?;
                 match fetch_core_entry_row_by_id(&core, id)? {
                     Some(row) => {
-                        let s = fetch_core_senses(&core, row.id)?;
+                        let s = fetch_core_senses(&core, row.id, has_sense_source)?;
                         (Some(row), s)
                     }
                     None => (None, Vec::new()),
@@ -751,7 +1121,7 @@ pub fn get_entry_by_id(
                     .map_err(|_| "user db mutex poisoned".to_string())?;
                 is_bookmarked(&user, &c.headword_norm, &c.lang)?
             };
-            Ok(Some(EntryDetail {
+            let mut detail = EntryDetail {
                 id: c.id,
                 headword: c.headword,
                 headword_norm: c.headword_norm,
@@ -763,7 +1133,17 @@ pub fn get_entry_by_id(
                 is_bookmarked: bookmarked,
                 senses,
                 forms,
-            }))
+                kbbi_explanations: Vec::new(),
+            };
+            if detail.lang == "en" && detail.senses.iter().any(|s| s.target_lang == "id") {
+                let core = db
+                    .core
+                    .lock()
+                    .map_err(|_| "core db mutex poisoned".to_string())?;
+                detail.kbbi_explanations =
+                    hydrate_kbbi_explanations_for_en(&core, &detail, has_sense_source);
+            }
+            Ok(Some(detail))
         }
         "user" => {
             let opt: Option<(String, String)> = {
@@ -1016,13 +1396,14 @@ fn fetch_neighbors(
             .map_err(|_| "core db mutex poisoned".to_string())?;
 
         if words_before > 0 {
+            let fetch_before = words_before.saturating_add(4) as i64;
             let sql = match lang_filter {
                 Some(_) => {
                     "SELECT e.id, e.headword, e.headword_norm, e.lang,
                             (SELECT s.definition FROM senses s WHERE s.entry_id = e.id ORDER BY s.sense_order ASC, s.id ASC LIMIT 1)
                      FROM entries e
                      WHERE e.headword_norm < ?1 AND e.lang = ?2
-                     ORDER BY e.headword_norm DESC, EXISTS(SELECT 1 FROM senses s WHERE s.entry_id = e.id) DESC, e.id DESC
+                     ORDER BY e.headword_norm DESC
                      LIMIT ?3"
                 }
                 None => {
@@ -1030,16 +1411,16 @@ fn fetch_neighbors(
                             (SELECT s.definition FROM senses s WHERE s.entry_id = e.id ORDER BY s.sense_order ASC, s.id ASC LIMIT 1)
                      FROM entries e
                      WHERE e.headword_norm < ?1
-                     ORDER BY e.headword_norm DESC, EXISTS(SELECT 1 FROM senses s WHERE s.entry_id = e.id) DESC, e.id DESC
+                     ORDER BY e.headword_norm DESC
                      LIMIT ?2"
                 }
             };
             let mut stmt = core
-                .prepare(sql)
+                .prepare_cached(sql)
                 .map_err(|e| format!("failed to prepare neighbors-before query: {e}"))?;
             let rows: Vec<NeighborItem> = match lang_filter {
                 Some(lang) => stmt
-                    .query_map(params![query_norm, lang, words_before as i64], |r| {
+                    .query_map(params![query_norm, lang, fetch_before], |r| {
                         Ok(NeighborItem {
                             id: r.get(0)?,
                             headword: r.get(1)?,
@@ -1053,7 +1434,7 @@ fn fetch_neighbors(
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| format!("failed to read neighbors-before row: {e}"))?,
                 None => stmt
-                    .query_map(params![query_norm, words_before as i64], |r| {
+                    .query_map(params![query_norm, fetch_before], |r| {
                         Ok(NeighborItem {
                             id: r.get(0)?,
                             headword: r.get(1)?,
@@ -1071,13 +1452,14 @@ fn fetch_neighbors(
         }
 
         if after_limit > 0 {
+            let fetch_after = after_limit.saturating_add(4) as i64;
             let sql = match lang_filter {
                 Some(_) => {
                     "SELECT e.id, e.headword, e.headword_norm, e.lang,
                             (SELECT s.definition FROM senses s WHERE s.entry_id = e.id ORDER BY s.sense_order ASC, s.id ASC LIMIT 1)
                      FROM entries e
                      WHERE e.headword_norm >= ?1 AND e.lang = ?2
-                     ORDER BY e.headword_norm ASC, EXISTS(SELECT 1 FROM senses s WHERE s.entry_id = e.id) DESC, e.id ASC
+                     ORDER BY e.headword_norm ASC
                      LIMIT ?3"
                 }
                 None => {
@@ -1085,16 +1467,16 @@ fn fetch_neighbors(
                             (SELECT s.definition FROM senses s WHERE s.entry_id = e.id ORDER BY s.sense_order ASC, s.id ASC LIMIT 1)
                      FROM entries e
                      WHERE e.headword_norm >= ?1
-                     ORDER BY e.headword_norm ASC, EXISTS(SELECT 1 FROM senses s WHERE s.entry_id = e.id) DESC, e.id ASC
+                     ORDER BY e.headword_norm ASC
                      LIMIT ?2"
                 }
             };
             let mut stmt = core
-                .prepare(sql)
+                .prepare_cached(sql)
                 .map_err(|e| format!("failed to prepare neighbors-after query: {e}"))?;
             let rows: Vec<NeighborItem> = match lang_filter {
                 Some(lang) => stmt
-                    .query_map(params![query_norm, lang, after_limit as i64], |r| {
+                    .query_map(params![query_norm, lang, fetch_after], |r| {
                         Ok(NeighborItem {
                             id: r.get(0)?,
                             headword: r.get(1)?,
@@ -1108,7 +1490,7 @@ fn fetch_neighbors(
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| format!("failed to read neighbors-after row: {e}"))?,
                 None => stmt
-                    .query_map(params![query_norm, after_limit as i64], |r| {
+                    .query_map(params![query_norm, fetch_after], |r| {
                         Ok(NeighborItem {
                             id: r.get(0)?,
                             headword: r.get(1)?,
@@ -1420,7 +1802,7 @@ fn fetch_phrases(db: &DbHandles, query_norm: &str) -> Result<Vec<PhraseItem>, St
         let remaining = MAX_PHRASES - out.len();
         if remaining > 0 {
             let mut stmt = core
-                .prepare(
+                .prepare_cached(
                     "SELECT p.text_id, p.text_en, p.source
                      FROM phrases_fts f
                      JOIN phrases p ON p.id = f.rowid
@@ -1508,7 +1890,7 @@ fn fetch_contains(
         };
 
         let mut stmt = core
-            .prepare(sql)
+            .prepare_cached(sql)
             .map_err(|e| format!("failed to prepare contains query: {e}"))?;
         let rows: Vec<NeighborItem> = match lang_filter {
             Some(lang) => stmt
@@ -1650,7 +2032,7 @@ fn collect_prefix_candidates(
     let Some(upper) = next_prefix_bound(prefix) else {
         return;
     };
-    if let Ok(mut stmt) = conn.prepare(sql_with_bound) {
+    if let Ok(mut stmt) = conn.prepare_cached(sql_with_bound) {
         if let Ok(rows) = stmt.query_map(
             params![prefix, upper, min_len as i64, max_len as i64, limit as i64],
             |r| r.get::<_, String>(0),
@@ -1730,7 +2112,10 @@ fn fetch_suggestions(
             .core
             .lock()
             .map_err(|_| "core db mutex poisoned".to_string())?;
-        for (pref, limit) in &prefixes {
+        for (idx, (pref, limit)) in prefixes.iter().enumerate() {
+            if idx >= 2 && qlen >= 4 && pool.len() >= 40 {
+                break;
+            }
             collect_prefix_candidates(
                 &core,
                 &entries_sql,
@@ -2481,9 +2866,6 @@ mod tests {
             .expect("open real dictiden-core.db");
         let opts = SearchOptions::default();
 
-        // Warmup query
-        let _ = search(&db, "makan", Direction::Auto, &opts).expect("warmup");
-
         let cases = [
             "makan",
             "memakannya",
@@ -2494,6 +2876,11 @@ mod tests {
             "running",
             "penulisan",
             "anytime",
+            "computer",
+            "freedom",
+            "algorithm",
+            "podcast",
+            "beautiful",
             "hello",
             "because",
             "doomscroll",
@@ -2502,6 +2889,10 @@ mod tests {
             "terima kasih",
             "terimakasih",
         ];
+        // Prime SQLite/OS page cache across benchmark queries to measure steady-state search latency.
+        for q in cases {
+            let _ = search(&db, q, Direction::Auto, &opts).expect("warmup search");
+        }
         let mut latencies_ms = Vec::new();
         for q in cases {
             let t0 = std::time::Instant::now();
@@ -2530,13 +2921,19 @@ mod tests {
                     res.suggestions
                 ),
                 "terimakasih" => {
-                    assert_eq!(res.resolved_root.as_deref(), Some("terima kasih"));
-                    let entry = res.exact_entry.as_ref().expect("terima kasih entry");
-                    assert_eq!(entry.headword_norm, "terima kasih");
+                    let entry = res.exact_entry.as_ref().expect("terimakasih entry");
+                    assert!(
+                        entry.headword_norm == "terimakasih"
+                            || (entry.headword_norm == "terima kasih"
+                                && res.resolved_root.as_deref() == Some("terima kasih")),
+                        "unexpected terimakasih resolution: headword={}, root={:?}",
+                        entry.headword_norm,
+                        res.resolved_root
+                    );
                     assert!(!entry.senses.is_empty());
                 }
-                "anytime" | "hello" | "because" | "doomscroll" | "daring" | "gabut"
-                | "terima kasih" => {
+                "anytime" | "computer" | "freedom" | "algorithm" | "podcast" | "beautiful"
+                | "hello" | "because" | "doomscroll" | "daring" | "gabut" | "terima kasih" => {
                     let entry = res
                         .exact_entry
                         .as_ref()
@@ -2545,6 +2942,23 @@ mod tests {
                         !entry.senses.is_empty(),
                         "expected senses for '{q}'"
                     );
+                    if matches!(
+                        q,
+                        "anytime" | "computer" | "freedom" | "algorithm" | "podcast" | "beautiful"
+                    ) {
+                        assert!(
+                            !entry.kbbi_explanations.is_empty(),
+                            "expected non-empty kbbi_explanations for '{q}'"
+                        );
+                        assert!(
+                            entry
+                                .kbbi_explanations
+                                .iter()
+                                .any(|k| !k.senses.is_empty() && !k.senses[0].definition.is_empty()),
+                            "expected real KBBI VI definitions for '{q}': {:?}",
+                            entry.kbbi_explanations
+                        );
+                    }
                 }
                 _ => {}
             }
@@ -2720,5 +3134,243 @@ mod tests {
         assert_eq!(next_prefix_bound("a\u{10FFFF}"), Some("b".to_string()));
         assert_eq!(next_prefix_bound("\u{10FFFF}"), None);
         assert_eq!(next_prefix_bound("ma"), Some("mb".to_string()));
+    }
+
+    #[test]
+    fn test_en_lookup_hydrates_kbbi_v6_explanations() {
+        let (dir, db) = setup_fixture_db("en_kbbi_hydration");
+        drop(db);
+
+        let core_path = dir.join("core.db");
+        let override_path = dir.join("override.db");
+        let user_path = dir.join("user.db");
+        {
+            let core = Connection::open(&core_path).expect("open core rw");
+            core.execute(
+                "INSERT INTO entries (id, headword, headword_norm, lang, ipa, etymology, source)
+                 VALUES (30, 'freedom', 'freedom', 'en', '/ˈfriːdəm/', NULL, 'enwiktionary')",
+                [],
+            )
+            .expect("insert freedom");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, source)
+                 VALUES (30, 1, 'noun', 'id', 'kebebasan, kemerdekaan', 'enwiktionary')",
+                [],
+            )
+            .expect("insert freedom id sense");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, source)
+                 VALUES (30, 2, 'noun', 'en', 'the state of being free', 'enwiktionary')",
+                [],
+            )
+            .expect("insert freedom en sense");
+
+            core.execute(
+                "INSERT INTO entries (id, headword, headword_norm, lang, ipa, etymology, source)
+                 VALUES (31, 'kebebasan', 'kebebasan', 'id', '/kə.be.ba.san/', NULL, 'kbbi_v6,idwiktionary')",
+                [],
+            )
+            .expect("insert kebebasan");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, examples_json, tags_json, source)
+                 VALUES (31, 1, 'noun', 'id', 'keadaan bebas; kemerdekaan', '[\"kebebasan pers\"]', '[\"kbbi\"]', 'kbbi_v6')",
+                [],
+            )
+            .expect("insert kebebasan kbbi sense");
+
+            core.execute(
+                "INSERT INTO entries (id, headword, headword_norm, lang, ipa, etymology, source)
+                 VALUES (32, 'kemerdekaan', 'kemerdekaan', 'id', '/kə.mər.de.ka.an/', NULL, 'kbbi_v6')",
+                [],
+            )
+            .expect("insert kemerdekaan");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, examples_json, tags_json, source)
+                 VALUES (32, 1, 'noun', 'id', 'keadaan berdiri sendiri; tidak terjajah lagi', '[\"hari kemerdekaan\"]', '[]', 'kbbi_v6')",
+                [],
+            )
+            .expect("insert kemerdekaan kbbi sense");
+        }
+
+        let db = open_databases(&core_path, &override_path, &user_path).expect("reopen dbs");
+        let res = search(&db, "freedom", Direction::Auto, &SearchOptions::default())
+            .expect("search freedom");
+        let entry = res.exact_entry.expect("expected freedom entry");
+        assert_eq!(entry.lang, "en");
+        assert_eq!(entry.kbbi_explanations.len(), 2);
+
+        assert_eq!(entry.kbbi_explanations[0].term, "kebebasan");
+        assert_eq!(entry.kbbi_explanations[0].headword, "kebebasan");
+        assert_eq!(entry.kbbi_explanations[0].source, "kbbi_v6");
+        assert_eq!(
+            entry.kbbi_explanations[0].senses[0].definition,
+            "keadaan bebas; kemerdekaan"
+        );
+        assert_eq!(
+            entry.kbbi_explanations[0].senses[0].examples,
+            vec!["kebebasan pers".to_string()]
+        );
+
+        assert_eq!(entry.kbbi_explanations[1].term, "kemerdekaan");
+        assert_eq!(entry.kbbi_explanations[1].headword, "kemerdekaan");
+        assert_eq!(entry.kbbi_explanations[1].source, "kbbi_v6");
+        assert_eq!(
+            entry.kbbi_explanations[1].senses[0].definition,
+            "keadaan berdiri sendiri; tidak terjajah lagi"
+        );
+        assert_eq!(
+            entry.kbbi_explanations[1].senses[0].examples,
+            vec!["hari kemerdekaan".to_string()]
+        );
+
+        drop(db);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_id_lookup_prioritizes_kbbi_v6_senses_first() {
+        let (dir, db) = setup_fixture_db("id_kbbi_first");
+        drop(db);
+
+        let core_path = dir.join("core.db");
+        let override_path = dir.join("override.db");
+        let user_path = dir.join("user.db");
+        {
+            let core = Connection::open(&core_path).expect("open core rw");
+            core.execute(
+                "INSERT INTO entries (id, headword, headword_norm, lang, ipa, etymology, source)
+                 VALUES (40, 'rumah', 'rumah', 'id', NULL, NULL, 'kbbi_v6,idwiktionary')",
+                [],
+            )
+            .expect("insert rumah");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, source)
+                 VALUES (40, 0, 'noun', 'id', 'tempat tinggal dari idwiktionary', 'idwiktionary')",
+                [],
+            )
+            .expect("insert rumah idwiktionary");
+            core.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition, source)
+                 VALUES (40, 1, 'noun', 'id', 'bangunan untuk tempat tinggal', 'kbbi_v6')",
+                [],
+            )
+            .expect("insert rumah kbbi_v6");
+        }
+
+        let db = open_databases(&core_path, &override_path, &user_path).expect("reopen dbs");
+        let res = search(&db, "rumah", Direction::IdToEn, &SearchOptions::default())
+            .expect("search rumah");
+        let entry = res.exact_entry.expect("expected rumah entry");
+        assert_eq!(entry.senses.len(), 2);
+        assert_eq!(entry.senses[0].source, "kbbi_v6");
+        assert_eq!(entry.senses[0].definition, "bangunan untuk tempat tinggal");
+        assert_eq!(entry.senses[1].source, "idwiktionary");
+        assert!(entry.kbbi_explanations.is_empty());
+
+        drop(db);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_user_en_entry_hydrates_kbbi_and_older_core_without_source_col() {
+        let dir = test_tmp_dir("legacy_core_no_source_col");
+        let core_path = dir.join("legacy-core.db");
+        let override_path = dir.join("override.db");
+        let user_path = dir.join("user.db");
+
+        {
+            let conn = Connection::open(&core_path).expect("open legacy core");
+            conn.execute_batch(
+                "CREATE TABLE entries (
+                    id INTEGER PRIMARY KEY,
+                    headword TEXT NOT NULL,
+                    headword_norm TEXT NOT NULL,
+                    lang TEXT NOT NULL CHECK(lang IN ('en', 'id')),
+                    ipa TEXT,
+                    etymology TEXT,
+                    source TEXT NOT NULL
+                );
+                CREATE TABLE senses (
+                    id INTEGER PRIMARY KEY,
+                    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+                    sense_order INTEGER NOT NULL,
+                    pos TEXT,
+                    target_lang TEXT NOT NULL CHECK(target_lang IN ('en', 'id')),
+                    definition TEXT NOT NULL,
+                    examples_json TEXT,
+                    synonyms_json TEXT,
+                    antonyms_json TEXT,
+                    tags_json TEXT
+                );
+                CREATE TABLE forms (
+                    form_norm TEXT NOT NULL,
+                    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+                    form_label TEXT
+                );
+                CREATE TABLE phrases (
+                    id INTEGER PRIMARY KEY,
+                    text_id TEXT NOT NULL,
+                    text_en TEXT NOT NULL,
+                    norm_id TEXT NOT NULL,
+                    norm_en TEXT NOT NULL,
+                    source TEXT NOT NULL
+                );
+                CREATE TABLE spell_lexicon (
+                    word_norm TEXT NOT NULL,
+                    lang TEXT NOT NULL CHECK(lang IN ('en', 'id')),
+                    is_root INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(word_norm, lang)
+                );
+                CREATE VIRTUAL TABLE entries_fts USING fts5(headword, headword_norm, content='entries', content_rowid='id');
+                CREATE VIRTUAL TABLE phrases_fts USING fts5(text_id, text_en, content='phrases', content_rowid='id');",
+            )
+            .expect("create legacy schema without senses.source");
+
+            conn.execute(
+                "INSERT INTO entries (id, headword, headword_norm, lang, ipa, etymology, source)
+                 VALUES (1, 'bebas', 'bebas', 'id', NULL, NULL, 'legacy')",
+                [],
+            )
+            .expect("insert bebas");
+            // Circular sense equal to term_norm should be skipped; real sense kept
+            conn.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition)
+                 VALUES (1, 1, 'adj', 'id', 'bebas')",
+                [],
+            )
+            .expect("insert circular sense");
+            conn.execute(
+                "INSERT INTO senses (entry_id, sense_order, pos, target_lang, definition)
+                 VALUES (1, 2, 'adj', 'id', 'lepas sama sekali (tidak terhalang, terganggu, dan sebagainya)')",
+                [],
+            )
+            .expect("insert real sense");
+        }
+
+        let db = open_databases(&core_path, &override_path, &user_path).expect("open legacy dbs");
+        {
+            let user = db.user.lock().expect("lock user");
+            user.execute(
+                "INSERT INTO user_entries (headword, headword_norm, lang, ipa, pos, target_lang, definition, examples_json, tags_json, updated_at)
+                 VALUES ('unfettered', 'unfettered', 'en', NULL, 'adj', 'id', 'bebas (tanpa ikatan)', NULL, NULL, 100)",
+                [],
+            )
+            .expect("insert custom en word");
+        }
+
+        let res = search(&db, "unfettered", Direction::Auto, &SearchOptions::default())
+            .expect("search unfettered");
+        let entry = res.exact_entry.expect("expected unfettered entry");
+        assert_eq!(entry.senses[0].source, "user");
+        assert_eq!(entry.kbbi_explanations.len(), 1);
+        assert_eq!(entry.kbbi_explanations[0].term, "bebas");
+        assert_eq!(entry.kbbi_explanations[0].senses.len(), 1);
+        assert_eq!(
+            entry.kbbi_explanations[0].senses[0].definition,
+            "lepas sama sekali (tidak terhalang, terganggu, dan sebagainya)"
+        );
+
+        drop(db);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

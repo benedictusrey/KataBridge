@@ -50,6 +50,7 @@ pub struct DictionaryStats {
     pub entries_id: usize,
     pub senses_total: usize,
     pub senses_id_mono: usize,
+    pub senses_kbbi_v6: usize,
     pub forms: usize,
     pub phrases: usize,
     pub spell_lexicon: usize,
@@ -468,6 +469,7 @@ fn get_dictionary_stats(state: State<AppState>) -> Result<DictionaryStats, Strin
         entries_id,
         senses_total,
         senses_id_mono,
+        senses_kbbi_v6,
         forms,
         phrases,
         spell_lexicon,
@@ -531,6 +533,7 @@ fn get_dictionary_stats(state: State<AppState>) -> Result<DictionaryStats, Strin
                 "SELECT COUNT(*) FROM senses s JOIN entries e ON e.id = s.entry_id WHERE e.lang = 'id' AND s.target_lang = 'id'",
             )?,
         };
+        let senses_kbbi_v6 = json_count("senses_kbbi_v6").unwrap_or(0);
         let forms = match json_count("forms") {
             Some(v) => v,
             None => count_sql("SELECT COUNT(*) FROM forms")?,
@@ -550,6 +553,7 @@ fn get_dictionary_stats(state: State<AppState>) -> Result<DictionaryStats, Strin
             entries_id,
             senses_total,
             senses_id_mono,
+            senses_kbbi_v6,
             forms,
             phrases,
             spell_lexicon,
@@ -592,6 +596,7 @@ fn get_dictionary_stats(state: State<AppState>) -> Result<DictionaryStats, Strin
         entries_id,
         senses_total,
         senses_id_mono,
+        senses_kbbi_v6,
         forms,
         phrases,
         spell_lexicon,

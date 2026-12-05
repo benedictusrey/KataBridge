@@ -202,16 +202,9 @@ pub fn init_user_db(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// Validate that a core database passes SQLite integrity checks and has all required tables.
-pub fn validate_core_db(conn: &Connection) -> Result<(), String> {
-    let check_result: String = conn
-        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|e| format!("integrity_check failed: {e}"))?;
-
-    if !check_result.eq_ignore_ascii_case("ok") {
-        return Err(format!("integrity_check returned: {check_result}"));
-    }
-
+/// Fast startup check verifying the SQLite header and required core tables exist without
+/// scanning the entire multi-hundred-megabyte database on every launch.
+fn verify_core_schema_fast(conn: &Connection) -> Result<(), String> {
     for table in REQUIRED_CORE_TABLES {
         let exists: i64 = conn
             .query_row(
@@ -224,8 +217,37 @@ pub fn validate_core_db(conn: &Connection) -> Result<(), String> {
             return Err(format!("missing required table '{table}'"));
         }
     }
-
     Ok(())
+}
+
+/// Validate that a core database passes SQLite integrity checks and has all required tables.
+pub fn validate_core_db(conn: &Connection) -> Result<(), String> {
+    let check_result: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(|e| format!("integrity_check failed: {e}"))?;
+
+    if !check_result.eq_ignore_ascii_case("ok") {
+        return Err(format!("integrity_check returned: {check_result}"));
+    }
+
+    verify_core_schema_fast(conn)
+}
+
+fn apply_readonly_perf_pragmas(conn: &Connection) {
+    let _ = conn.execute_batch(
+        "PRAGMA cache_size = -16384; PRAGMA mmap_size = 536870912; PRAGMA temp_store = MEMORY;",
+    );
+}
+
+fn open_fast_core_readonly(path: &Path) -> Result<Connection, String> {
+    if !path.is_file() {
+        return Err(format!("database file does not exist: {}", path.display()));
+    }
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("unable to open read-only core db '{}': {e}", path.display()))?;
+    verify_core_schema_fast(&conn)?;
+    apply_readonly_perf_pragmas(&conn);
+    Ok(conn)
 }
 
 fn open_validated_core_readonly(path: &Path) -> Result<Connection, String> {
@@ -235,6 +257,7 @@ fn open_validated_core_readonly(path: &Path) -> Result<Connection, String> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("unable to open read-only core db '{}': {e}", path.display()))?;
     validate_core_db(&conn)?;
+    apply_readonly_perf_pragmas(&conn);
     Ok(conn)
 }
 
@@ -246,10 +269,10 @@ pub fn open_databases(
     user_path: &Path,
 ) -> Result<DbHandles, String> {
     let (core_conn, active_core_path) = if override_core.exists() {
-        match open_validated_core_readonly(override_core) {
+        match open_fast_core_readonly(override_core) {
             Ok(conn) => (conn, override_core.to_path_buf()),
             Err(_) => {
-                let conn = open_validated_core_readonly(bundled_core).map_err(|e| {
+                let conn = open_fast_core_readonly(bundled_core).map_err(|e| {
                     format!(
                         "override core invalid and bundled core '{}' failed: {e}",
                         bundled_core.display()
@@ -259,7 +282,7 @@ pub fn open_databases(
             }
         }
     } else {
-        let conn = open_validated_core_readonly(bundled_core).map_err(|e| {
+        let conn = open_fast_core_readonly(bundled_core).map_err(|e| {
             format!("bundled core '{}' failed: {e}", bundled_core.display())
         })?;
         (conn, bundled_core.to_path_buf())
