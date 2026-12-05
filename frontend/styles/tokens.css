@@ -1,0 +1,101 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Almanac · posture: restrained · modes: light+dark · v2.0.0 */
+/* Critique: cool slate reference index + pale printed sheet, two rule weights, chart magenta < 5%, light+dark OKLCH parity */
+:root {
+  color-scheme: light dark;
+
+  --color-paper: oklch(84% 0.012 245);
+  --color-paper-2: oklch(81% 0.012 245);
+  --color-paper-3: oklch(77% 0.012 245);
+  --color-sheet: oklch(93.5% 0.008 245);
+
+  --color-ink: oklch(16% 0.020 245);
+  --color-ink-2: oklch(24% 0.018 245);
+  --color-muted: oklch(38% 0.016 245);
+
+  --color-rule: oklch(73% 0.013 240);
+  --color-rule-2: oklch(32% 0.018 240);
+
+  --color-accent: oklch(45% 0.180 350);
+  --color-accent-2: oklch(37% 0.160 350);
+  --color-accent-ink: oklch(97% 0.006 245);
+  --color-focus: oklch(46% 0.190 350);
+
+  --color-error: oklch(44% 0.180 25);
+  --color-error-bg: oklch(92% 0.025 25);
+  --color-ok: oklch(40% 0.120 155);
+
+  --font-display: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Newsreader", ui-serif, Georgia, serif;
+  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.1875rem;
+  --text-headword: 1.625rem;
+
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+
+  --radius-card: 0;
+  --radius-pill: 2px;
+  --rule-hair: 1px;
+  --rule-bar: 2px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --tracking-display: -0.02em;
+  --display-weight: 600;
+}
+
+[data-mode="dark"] {
+  --color-paper: oklch(15% 0.012 245);
+  --color-paper-2: oklch(18% 0.012 245);
+  --color-paper-3: oklch(22% 0.012 245);
+  --color-sheet: oklch(21% 0.011 245);
+
+  --color-ink: oklch(93% 0.008 245);
+  --color-ink-2: oklch(84% 0.010 245);
+  --color-muted: oklch(67% 0.012 245);
+
+  --color-rule: oklch(29% 0.013 240);
+  --color-rule-2: oklch(52% 0.015 240);
+
+  --color-accent: oklch(64% 0.155 350);
+  --color-accent-2: oklch(70% 0.150 350);
+  --color-accent-ink: oklch(15% 0.012 245);
+  --color-focus: oklch(66% 0.165 350);
+
+  --color-error: oklch(66% 0.155 25);
+  --color-error-bg: oklch(24% 0.045 25);
+  --color-ok: oklch(66% 0.110 155);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) {
+    --color-paper: oklch(15% 0.012 245);
+    --color-paper-2: oklch(18% 0.012 245);
+    --color-paper-3: oklch(22% 0.012 245);
+    --color-sheet: oklch(21% 0.011 245);
+
+    --color-ink: oklch(93% 0.008 245);
+    --color-ink-2: oklch(84% 0.010 245);
+    --color-muted: oklch(67% 0.012 245);
+
+    --color-rule: oklch(29% 0.013 240);
+    --color-rule-2: oklch(52% 0.015 240);
+
+    --color-accent: oklch(64% 0.155 350);
+    --color-accent-2: oklch(70% 0.150 350);
+    --color-accent-ink: oklch(15% 0.012 245);
+    --color-focus: oklch(66% 0.165 350);
+
+    --color-error: oklch(66% 0.155 25);
+    --color-error-bg: oklch(24% 0.045 25);
+    --color-ok: oklch(66% 0.110 155);
+  }
+}

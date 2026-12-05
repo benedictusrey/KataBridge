@@ -1,0 +1,709 @@
+import { createIcon } from './icons.js';
+
+const POS_LABELS = {
+  n: 'noun',
+  noun: 'noun',
+  v: 'verb',
+  verb: 'verb',
+  vt: 'transitive verb',
+  vi: 'intransitive verb',
+  adj: 'adjective',
+  adjective: 'adjective',
+  adv: 'adverb',
+  adverb: 'adverb',
+  prep: 'preposition',
+  preposition: 'preposition',
+  pron: 'pronoun',
+  pronoun: 'pronoun',
+  conj: 'conjunction',
+  conjunction: 'conjunction',
+  interj: 'interjection',
+  interjection: 'interjection',
+  num: 'numeral',
+  det: 'determiner',
+  part: 'particle',
+  phr: 'phrase',
+  phrase: 'phrase',
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function expandPos(pos) {
+  if (!pos) return '';
+  const key = pos.trim().toLowerCase();
+  return POS_LABELS[key] || pos.trim();
+}
+
+function formatDirectionLabel(dir, lang) {
+  if (dir === 'en-id' || lang === 'en') return 'English to Indonesian';
+  if (dir === 'id-en' || lang === 'id') return 'Indonesian to English';
+  return 'Bilingual';
+}
+
+function formatOriginLabel(origin, source) {
+  if (origin === 'user') return 'Custom entry';
+  if (origin === 'imported') return source || 'Imported';
+  return source || 'Core lexicon';
+}
+
+function createActionButton({ label, iconName, className = 'btn', pressed, title, dataset = {}, onClick }) {
+  const btn = el('button', className);
+  btn.type = 'button';
+  if (iconName) btn.appendChild(createIcon(iconName));
+  if (label) btn.appendChild(el('span', null, label));
+  if (pressed !== undefined) btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  if (title) {
+    btn.title = title;
+    if (!label) btn.setAttribute('aria-label', title);
+  }
+  for (const [k, v] of Object.entries(dataset)) {
+    btn.dataset[k] = v;
+  }
+  if (onClick) btn.addEventListener('click', onClick);
+  return btn;
+}
+
+/**
+ * Render the top toolbar once or update its control states without breaking search input focus.
+ */
+export function renderToolbar(container, state, callbacks = {}) {
+  let input = container.querySelector('#search-input');
+  if (!input) {
+    container.replaceChildren();
+
+    const wordmark = el('span', 'wordmark', 'DictIDEN');
+    container.appendChild(wordmark);
+
+    const searchWrap = el('div', 'search-wrap');
+    const searchIcon = el('span', 'search-icon');
+    searchIcon.appendChild(createIcon('search'));
+    searchWrap.appendChild(searchIcon);
+
+    input = el('input', 'search-input');
+    input.id = 'search-input';
+    input.type = 'search';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = 'Look up English or Indonesian word (Ctrl+K)';
+    input.setAttribute('aria-label', 'Search dictionary');
+    input.addEventListener('input', (e) => callbacks.onQueryInput?.(e.target.value));
+    input.addEventListener('keydown', (e) => callbacks.onSearchKeyDown?.(e));
+    searchWrap.appendChild(input);
+
+    const clearBtn = createActionButton({
+      iconName: 'close',
+      className: 'search-clear',
+      title: 'Clear search',
+      dataset: { action: 'clear-search' },
+      onClick: () => callbacks.onClearSearch?.(),
+    });
+    searchWrap.appendChild(clearBtn);
+    container.appendChild(searchWrap);
+
+    const dirGroup = el('div', 'dir-group');
+    dirGroup.setAttribute('role', 'group');
+    dirGroup.setAttribute('aria-label', 'Lookup direction');
+    for (const [val, text] of [
+      ['auto', 'Auto'],
+      ['en-id', 'En-Id'],
+      ['id-en', 'Id-En'],
+    ]) {
+      const dirBtn = createActionButton({
+        label: text,
+        className: 'dir-btn',
+        pressed: state.direction === val,
+        dataset: { direction: val },
+        onClick: () => callbacks.onSetDirection?.(val),
+      });
+      dirGroup.appendChild(dirBtn);
+    }
+    container.appendChild(dirGroup);
+
+    const actions = el('div', 'toolbar-actions');
+    actions.appendChild(
+      createActionButton({
+        iconName: 'plus',
+        className: 'icon-btn',
+        title: 'Add custom word',
+        dataset: { action: 'open-custom-word' },
+        onClick: () => callbacks.onOpenCustomWord?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        iconName: 'clipboard',
+        className: 'icon-btn',
+        pressed: Boolean(state.settings?.clipboard_monitor),
+        title: 'Toggle clipboard monitor (Ctrl+Shift+C)',
+        dataset: { action: 'toggle-clipboard' },
+        onClick: () => callbacks.onToggleClipboard?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        iconName: state.compactMode ? 'expand' : 'compact',
+        className: 'icon-btn',
+        pressed: Boolean(state.compactMode),
+        title: 'Toggle compact mode (Ctrl+Shift+M)',
+        dataset: { action: 'toggle-compact' },
+        onClick: () => callbacks.onToggleCompact?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        iconName: 'database',
+        className: 'icon-btn',
+        title: 'Vocabulary data and updates',
+        dataset: { action: 'open-data' },
+        onClick: () => callbacks.onOpenData?.(),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        iconName: 'settings',
+        className: 'icon-btn',
+        title: 'Settings',
+        dataset: { action: 'open-settings' },
+        onClick: () => callbacks.onOpenSettings?.(),
+      })
+    );
+    container.appendChild(actions);
+  }
+
+  if (input.value !== state.query) {
+    input.value = state.query || '';
+  }
+
+  const clearBtn = container.querySelector('[data-action="clear-search"]');
+  if (clearBtn) {
+    clearBtn.hidden = !state.query;
+  }
+
+  for (const btn of container.querySelectorAll('[data-direction]')) {
+    btn.setAttribute('aria-pressed', btn.dataset.direction === state.direction ? 'true' : 'false');
+  }
+
+  const clipBtn = container.querySelector('[data-action="toggle-clipboard"]');
+  if (clipBtn) {
+    clipBtn.setAttribute('aria-pressed', state.settings?.clipboard_monitor ? 'true' : 'false');
+  }
+
+  const compactBtn = container.querySelector('[data-action="toggle-compact"]');
+  if (compactBtn) {
+    compactBtn.setAttribute('aria-pressed', state.compactMode ? 'true' : 'false');
+    compactBtn.replaceChildren(createIcon(state.compactMode ? 'expand' : 'compact'));
+  }
+}
+
+/**
+ * Render the left index rail (Neighbors, Recent, Bookmarks).
+ */
+export function renderSidebar(container, state, callbacks = {}) {
+  container.replaceChildren();
+
+  const tabs = el('div', 'rail-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Index views');
+  for (const [id, label] of [
+    ['neighbors', 'Index'],
+    ['history', 'Recent'],
+    ['bookmarks', 'Saved'],
+  ]) {
+    const tabBtn = el('button', 'rail-tab', label);
+    tabBtn.type = 'button';
+    tabBtn.setAttribute('role', 'tab');
+    tabBtn.setAttribute('aria-selected', state.sidebarTab === id ? 'true' : 'false');
+    tabBtn.dataset.tab = id;
+    tabBtn.addEventListener('click', () => callbacks.onSetSidebarTab?.(id));
+    tabs.appendChild(tabBtn);
+  }
+  container.appendChild(tabs);
+
+  const body = el('div', 'rail-body');
+
+  if (state.sidebarTab === 'neighbors') {
+    const neighbors = state.response?.neighbors || [];
+    if (neighbors.length === 0) {
+      body.appendChild(el('p', 'rail-empty', 'Type a word to view its alphabetical neighborhood.'));
+    } else {
+      const list = el('ul', 'rail-list');
+      neighbors.forEach((item, idx) => {
+        const li = el('li');
+        const btn = el('button', 'rail-item-btn');
+        btn.type = 'button';
+        btn.setAttribute('aria-current', idx === state.selectedIndex ? 'true' : 'false');
+        btn.addEventListener('click', () => callbacks.onSelectEntry?.(item.id, item.origin));
+
+        const head = el('div', 'rail-item-head');
+        head.appendChild(el('span', 'rail-item-word', item.headword));
+        head.appendChild(el('span', 'rail-item-meta', item.lang));
+        btn.appendChild(head);
+
+        if (item.preview) {
+          btn.appendChild(el('span', 'rail-item-preview', item.preview));
+        }
+        li.appendChild(btn);
+        list.appendChild(li);
+      });
+      body.appendChild(list);
+    }
+  } else if (state.sidebarTab === 'history') {
+    const controls = el('div', 'rail-controls');
+    controls.appendChild(
+      createActionButton({
+        label: state.historySortAlpha ? 'Sort: A-Z' : 'Sort: Recent',
+        className: 'btn btn--ghost',
+        onClick: () => callbacks.onToggleHistorySort?.(!state.historySortAlpha),
+      })
+    );
+    controls.appendChild(
+      createActionButton({
+        label: 'Clear',
+        iconName: 'trash',
+        className: 'btn btn--ghost',
+        disabled: (state.history || []).length === 0,
+        onClick: () => callbacks.onClearHistory?.(),
+      })
+    );
+    body.appendChild(controls);
+
+    if (!state.history || state.history.length === 0) {
+      body.appendChild(el('p', 'rail-empty', 'No recent lookups yet.'));
+    } else {
+      const list = el('ul', 'rail-list');
+      for (const item of state.history) {
+        const li = el('li');
+        const btn = el('button', 'rail-item-btn');
+        btn.type = 'button';
+        btn.addEventListener('click', () => callbacks.onSearch?.(item.query));
+        const head = el('div', 'rail-item-head');
+        head.appendChild(el('span', 'rail-item-word', item.query));
+        head.appendChild(el('span', 'rail-item-meta', item.lang));
+        btn.appendChild(head);
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+    }
+  } else {
+    if (!state.bookmarks || state.bookmarks.length === 0) {
+      body.appendChild(el('p', 'rail-empty', 'Saved words appear here.'));
+    } else {
+      const list = el('ul', 'rail-list');
+      for (const item of state.bookmarks) {
+        const li = el('li');
+        const btn = el('button', 'rail-item-btn');
+        btn.type = 'button';
+        btn.addEventListener('click', () => callbacks.onSearch?.(item.headword));
+        const head = el('div', 'rail-item-head');
+        head.appendChild(el('span', 'rail-item-word', item.headword));
+        head.appendChild(el('span', 'rail-item-meta', item.lang));
+        btn.appendChild(head);
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+    }
+  }
+
+  container.appendChild(body);
+}
+
+function renderSenseList(senses, { itemClass = 'sense-item', showMeta = true, showExamples = true, showLinks = true, callbacks = {} }) {
+  const ol = el('ol', 'sense-list');
+  senses.forEach((sense, idx) => {
+    const li = el('li', itemClass);
+    li.appendChild(el('span', 'sense-num', `${idx + 1}.`));
+
+    const body = el('div', 'sense-body');
+    if (showMeta && (sense.pos || (sense.tags && sense.tags.length > 0))) {
+      const meta = el('div', 'sense-meta');
+      if (sense.pos) {
+        meta.appendChild(el('span', 'sense-pos', expandPos(sense.pos)));
+      }
+      for (const tag of sense.tags || []) {
+        meta.appendChild(el('span', 'tag', tag));
+      }
+      body.appendChild(meta);
+    }
+
+    body.appendChild(el('p', 'sense-def', sense.definition));
+
+    if (showExamples && sense.examples && sense.examples.length > 0) {
+      const exList = el('ul', 'sense-examples');
+      for (const ex of sense.examples) {
+        exList.appendChild(el('li', 'sense-example', ex));
+      }
+      body.appendChild(exList);
+    }
+
+    if (showLinks && sense.synonyms && sense.synonyms.length > 0) {
+      const synRow = el('div', 'sense-links');
+      synRow.appendChild(el('span', 'sense-links-label', 'Synonyms:'));
+      for (const syn of sense.synonyms) {
+        const link = el('button', 'word-link', syn);
+        link.type = 'button';
+        link.addEventListener('click', () => callbacks.onSearch?.(syn));
+        synRow.appendChild(link);
+      }
+      body.appendChild(synRow);
+    }
+
+    if (showLinks && sense.antonyms && sense.antonyms.length > 0) {
+      const antRow = el('div', 'sense-links');
+      antRow.appendChild(el('span', 'sense-links-label', 'Antonyms:'));
+      for (const ant of sense.antonyms) {
+        const link = el('button', 'word-link', ant);
+        link.type = 'button';
+        link.addEventListener('click', () => callbacks.onSearch?.(ant));
+        antRow.appendChild(link);
+      }
+      body.appendChild(antRow);
+    }
+
+    li.appendChild(body);
+    ol.appendChild(li);
+  });
+  return ol;
+}
+
+function renderPhrasesSection(phrases) {
+  const wrap = el('section');
+  wrap.appendChild(el('h2', 'section-heading', 'Phrases'));
+
+  const table = el('table', 'phrase-table');
+  const thead = el('thead');
+  const headRow = el('tr');
+  headRow.appendChild(el('th', null, 'Indonesian'));
+  headRow.appendChild(el('th', null, 'English'));
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const phrase of phrases) {
+    const tr = el('tr');
+    tr.appendChild(el('td', null, phrase.text_id));
+    tr.appendChild(el('td', null, phrase.text_en));
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+/**
+ * Render the Printed Lexicon Sheet across all 4 states: loading, empty (idle & no-match), error, and full/compact entry.
+ */
+export function renderSheet(container, state, callbacks = {}) {
+  container.replaceChildren();
+  const sheet = el('article', 'sheet');
+
+  if (state.status === 'loading') {
+    const skel = el('div', 'sheet-skeleton');
+    skel.setAttribute('aria-label', 'Loading dictionary entry');
+    skel.appendChild(el('div', 'skel-line skel-line--title'));
+    skel.appendChild(el('div', 'skel-line skel-line--short'));
+    skel.appendChild(el('div', 'skel-line skel-line--wide'));
+    skel.appendChild(el('div', 'skel-line skel-line--mid'));
+    skel.appendChild(el('div', 'skel-line skel-line--wide'));
+    sheet.appendChild(skel);
+    container.appendChild(sheet);
+    return;
+  }
+
+  if (state.status === 'error') {
+    const panel = el('div', 'state-panel');
+    panel.appendChild(el('h1', 'state-title', 'Lookup failed'));
+    const errBox = el('div', 'error-box', state.errorMessage || 'An unexpected error occurred.');
+    panel.appendChild(errBox);
+    panel.appendChild(
+      createActionButton({
+        label: 'Retry',
+        className: 'btn btn--primary',
+        dataset: { action: 'retry-search' },
+        onClick: () => callbacks.onRetry?.(),
+      })
+    );
+    sheet.appendChild(panel);
+    container.appendChild(sheet);
+    return;
+  }
+
+  if (state.status === 'idle') {
+    const panel = el('div', 'state-panel');
+    panel.appendChild(el('h1', 'state-title', 'Offline Indonesian and English lexicon'));
+    panel.appendChild(
+      el(
+        'p',
+        'state-copy',
+        'Type any English or Indonesian word to view bilingual definitions, Indonesian explanations, inflected forms, and phrases.'
+      )
+    );
+    const chips = el('div', 'chip-row');
+    for (const sample of ['makan', 'daring', 'abacus', 'a la']) {
+      const chip = el('button', 'word-link', sample);
+      chip.type = 'button';
+      chip.addEventListener('click', () => callbacks.onSearch?.(sample));
+      chips.appendChild(chip);
+    }
+    panel.appendChild(chips);
+    sheet.appendChild(panel);
+    container.appendChild(sheet);
+    return;
+  }
+
+  const entry = state.activeEntry;
+  const response = state.response;
+  const phrases = response?.phrases || [];
+
+  if (state.status === 'empty' || (!entry && phrases.length === 0)) {
+    const missing = response?.query || state.query || '';
+    const panel = el('div', 'state-panel');
+    panel.appendChild(el('h1', 'state-title', `No entry found for "${missing}"`));
+    panel.appendChild(
+      el(
+        'p',
+        'state-copy',
+        'Check spelling, try the root word, or add this term to your personal dictionary.'
+      )
+    );
+
+    const suggestions = response?.suggestions || [];
+    if (suggestions.length > 0) {
+      const sugLabel = el('p', 'field-label', 'Did you mean?');
+      panel.appendChild(sugLabel);
+      const sugRow = el('div', 'chip-row');
+      for (const sug of suggestions) {
+        const btn = el('button', 'word-link', sug);
+        btn.type = 'button';
+        btn.dataset.suggestion = sug;
+        btn.addEventListener('click', () => callbacks.onSearch?.(sug));
+        sugRow.appendChild(btn);
+      }
+      panel.appendChild(sugRow);
+    }
+
+    panel.appendChild(
+      createActionButton({
+        label: `Add "${missing}" to custom dictionary`,
+        iconName: 'plus',
+        className: 'btn btn--primary',
+        dataset: { action: 'add-missing-word' },
+        onClick: () => callbacks.onAddMissingWord?.(missing),
+      })
+    );
+
+    sheet.appendChild(panel);
+    container.appendChild(sheet);
+    return;
+  }
+
+  if (entry) {
+    const header = el('div', 'sheet-header');
+    const titleGroup = el('div', 'sheet-title-group');
+    titleGroup.appendChild(el('h1', 'headword', entry.headword));
+
+    const subline = el('div', 'sheet-subline');
+    if (entry.ipa) {
+      subline.appendChild(el('span', 'ipa', entry.ipa));
+    }
+    subline.appendChild(
+      el('span', 'tag tag--accent', formatDirectionLabel(response?.resolved_direction, entry.lang))
+    );
+    subline.appendChild(el('span', 'tag', formatOriginLabel(entry.origin, entry.source)));
+    titleGroup.appendChild(subline);
+    header.appendChild(titleGroup);
+
+    const actions = el('div', 'sheet-actions');
+    if (entry.origin === 'user') {
+      actions.appendChild(
+        createActionButton({
+          label: 'Edit',
+          iconName: 'edit',
+          className: 'btn',
+          dataset: { action: 'edit-custom-word' },
+          onClick: () => callbacks.onEditCustomWord?.(entry),
+        })
+      );
+    }
+    actions.appendChild(
+      createActionButton({
+        label: entry.is_bookmarked ? 'Saved' : 'Save',
+        iconName: entry.is_bookmarked ? 'bookmarkFilled' : 'bookmark',
+        className: 'btn',
+        pressed: Boolean(entry.is_bookmarked),
+        dataset: { action: 'toggle-bookmark' },
+        onClick: () => callbacks.onToggleBookmark?.(entry),
+      })
+    );
+    actions.appendChild(
+      createActionButton({
+        label: 'Copy',
+        iconName: 'copy',
+        className: 'btn',
+        dataset: { action: 'copy-primary' },
+        onClick: () => callbacks.onCopyPrimary?.(entry),
+      })
+    );
+    header.appendChild(actions);
+    sheet.appendChild(header);
+
+    if (response?.resolved_root) {
+      sheet.appendChild(el('div', 'stem-notice', `Showing root: ${response.resolved_root}`));
+    }
+
+    const showIdMono = state.settings?.show_id_monolingual !== false;
+    const isIdEntry = entry.lang === 'id';
+    const primarySenses = isIdEntry
+      ? entry.senses.filter((s) => s.target_lang !== 'id')
+      : entry.senses;
+    const idMonoSenses = isIdEntry
+      ? entry.senses.filter((s) => s.target_lang === 'id')
+      : [];
+
+    const mainListSource = primarySenses.length > 0 ? primarySenses : entry.senses;
+    const compact = Boolean(state.compactMode);
+    const displayedPrimary = compact ? mainListSource.slice(0, 3) : mainListSource;
+
+    if (displayedPrimary.length > 0) {
+      sheet.appendChild(
+        renderSenseList(displayedPrimary, {
+          showMeta: true,
+          showExamples: !compact,
+          showLinks: !compact,
+          callbacks,
+        })
+      );
+    }
+
+    if (showIdMono && idMonoSenses.length > 0 && (primarySenses.length > 0 || idMonoSenses.length > 0)) {
+      const monoBlock = el('section', 'id-mono-block');
+      monoBlock.appendChild(el('h2', 'id-mono-title', 'Arti (Bahasa Indonesia)'));
+      const monoToRender = compact ? idMonoSenses.slice(0, 1) : idMonoSenses;
+      monoBlock.appendChild(
+        renderSenseList(monoToRender, {
+          itemClass: 'mono-sense-item',
+          showMeta: !compact,
+          showExamples: !compact,
+          showLinks: false,
+          callbacks,
+        })
+      );
+      sheet.appendChild(monoBlock);
+    }
+
+    if (!compact && entry.forms && entry.forms.length > 0) {
+      const formsSection = el('section');
+      formsSection.appendChild(el('h2', 'section-heading', 'Forms'));
+      const chipRow = el('div', 'chip-row');
+      for (const f of entry.forms) {
+        const label = f.label ? `${f.form} (${f.label})` : f.form;
+        const btn = el('button', 'word-link', label);
+        btn.type = 'button';
+        btn.addEventListener('click', () => callbacks.onSearch?.(f.form));
+        chipRow.appendChild(btn);
+      }
+      formsSection.appendChild(chipRow);
+      sheet.appendChild(formsSection);
+    }
+
+    if (!compact && entry.etymology) {
+      const etySection = el('section');
+      etySection.appendChild(el('h2', 'section-heading', 'Etymology'));
+      etySection.appendChild(el('p', 'state-copy', entry.etymology));
+      sheet.appendChild(etySection);
+    }
+  } else {
+    sheet.appendChild(el('h1', 'headword', response?.query || state.query));
+  }
+
+  const showPhrases = state.settings?.show_phrases !== false;
+  if (showPhrases && phrases.length > 0) {
+    const displayedPhrases = state.compactMode ? phrases.slice(0, 3) : phrases;
+    sheet.appendChild(renderPhrasesSection(displayedPhrases));
+  }
+
+  const showContains = state.settings?.show_contains !== false;
+  const contains = response?.contains || [];
+  if (!state.compactMode && showContains && contains.length > 0) {
+    const relSection = el('section');
+    relSection.appendChild(el('h2', 'section-heading', 'Related entries'));
+    const chipRow = el('div', 'chip-row');
+    for (const item of contains) {
+      const btn = el('button', 'word-link', item.headword);
+      btn.type = 'button';
+      btn.addEventListener('click', () => callbacks.onSelectEntry?.(item.id, item.origin));
+      chipRow.appendChild(btn);
+    }
+    relSection.appendChild(chipRow);
+    sheet.appendChild(relSection);
+  }
+
+  container.appendChild(sheet);
+}
+
+/**
+ * Render the bottom status bar.
+ */
+export function renderStatusbar(container, state) {
+  container.replaceChildren();
+
+  const left = el('div', 'status-group');
+  const countText = state.stats
+    ? `${state.stats.entries_total.toLocaleString()} entries`
+    : 'Offline lexicon ready';
+  left.appendChild(el('span', 'status-mono', countText));
+  if (state.stats?.profile) {
+    left.appendChild(el('span', null, `Edition: ${state.stats.profile}`));
+  }
+  container.appendChild(left);
+
+  const right = el('div', 'status-group');
+  if (state.toastMessage) {
+    right.appendChild(el('span', null, state.toastMessage));
+  } else {
+    const clipState = state.settings?.clipboard_monitor ? 'Clipboard watch on' : 'Clipboard watch off';
+    right.appendChild(el('span', null, clipState));
+  }
+  container.appendChild(right);
+}
+
+/**
+ * Render the full application shell (reusing existing layout landmarks if present).
+ */
+export function renderApp(root, state, callbacks = {}) {
+  root.dataset.compact = state.compactMode ? 'true' : 'false';
+
+  let toolbar = root.querySelector('#toolbar');
+  let rail = root.querySelector('#index-rail');
+  let sheetPane = root.querySelector('#sheet-pane');
+  let statusbar = root.querySelector('#statusbar');
+
+  if (!toolbar || !rail || !sheetPane || !statusbar) {
+    root.replaceChildren();
+    toolbar = el('header', 'toolbar');
+    toolbar.id = 'toolbar';
+    const workbench = el('main', 'workbench');
+    rail = el('aside', 'index-rail');
+    rail.id = 'index-rail';
+    sheetPane = el('section', 'sheet-pane');
+    sheetPane.id = 'sheet-pane';
+    workbench.appendChild(rail);
+    workbench.appendChild(sheetPane);
+    statusbar = el('footer', 'statusbar');
+    statusbar.id = 'statusbar';
+    root.appendChild(toolbar);
+    root.appendChild(workbench);
+    root.appendChild(statusbar);
+  }
+
+  renderToolbar(toolbar, state, callbacks);
+  renderSidebar(rail, state, callbacks);
+  renderSheet(sheetPane, state, callbacks);
+  renderStatusbar(statusbar, state);
+}
