@@ -897,7 +897,8 @@ test('test_brand_icon_about_dialog_and_enhanced_settings_reset', async () => {
   const aboutDlg = dom.window.document.getElementById('dialog-about');
   assert.equal(aboutDlg.open, true);
   assert.match(aboutDlg.textContent, /About KataBridge/);
-  assert.match(aboutDlg.textContent, /v1\.0\.0/);
+  assert.match(aboutDlg.textContent, /v1\.1\.0/);
+  assert.equal(/definisi/i.test(aboutDlg.textContent), false);
   assert.match(aboutDlg.textContent, /github\.com\/benedictusrey/);
   assert.match(aboutDlg.textContent, /MIT License/);
   assert.match(aboutDlg.textContent, /Tauri v2/);

@@ -32,9 +32,9 @@
    - **License:** CC0-1.0 (Public Domain Dedication)
    - **Usage:** Supplementary English word coverage and cross-checks.
 
-6. **KBBI Edisi VI (`Definisi/kbbi`)**
-   - **Authors/Maintainers:** Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI; structured dataset (`kbbi_v6_data.json`, KBBI Edisi VI 6.1.0) via `Definisi/kbbi`
-   - **License:** KBBI VI Reference Corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`)
+6. **KBBI Edisi VI (6.2.0)**
+   - **Authors/Maintainers:** Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI
+   - **License:** KBBI VI Reference Corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI)
    - **Usage:** Integrated Indonesian reference corpus for authoritative monolingual KBBI VI definitions, POS labels, registers, examples, and derived/variant forms.
 
 ## Optional OSI / CC-BY-SA-Only Build

@@ -1,4 +1,4 @@
-PRAGMA page_size = 8192;
+PRAGMA page_size = 16384;
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS entries (
@@ -28,8 +28,9 @@ CREATE TABLE IF NOT EXISTS senses (
 CREATE TABLE IF NOT EXISTS forms (
     form_norm TEXT NOT NULL,
     entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-    form_label TEXT
-);
+    form_label TEXT,
+    PRIMARY KEY(form_norm, entry_id)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS phrases (
     id INTEGER PRIMARY KEY,
@@ -54,7 +55,6 @@ CREATE TABLE IF NOT EXISTS meta (
 
 CREATE INDEX IF NOT EXISTS idx_entries_norm_lang ON entries(headword_norm, lang);
 CREATE INDEX IF NOT EXISTS idx_senses_entry_target_source ON senses(entry_id, target_lang, source);
-CREATE INDEX IF NOT EXISTS idx_forms_norm ON forms(form_norm);
 CREATE INDEX IF NOT EXISTS idx_forms_entry ON forms(entry_id);
 CREATE INDEX IF NOT EXISTS idx_phrases_norm_id ON phrases(norm_id);
 CREATE INDEX IF NOT EXISTS idx_phrases_norm_en ON phrases(norm_en);

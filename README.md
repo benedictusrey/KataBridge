@@ -26,7 +26,7 @@
 
 ## Why KataBridge
 
-Most dictionary tools either need an active internet connection, slow down inside multi-tab browsers, or give bare glosses without explaining how a word works in Bahasa Indonesia. **KataBridge** runs natively on Windows 10/11 with the entire bilingual lexicon and **Kamus Besar Bahasa Indonesia (KBBI Edisi VI)** stored locally for sub-millisecond (`0.84 ms` p95 on release benchmark queries) lookups and zero startup network calls. Its read-only core database stays separate from your personal `user.db`, so custom words, bookmarks, history, and imported packs survive core updates untouched.
+Most dictionary tools either need an active internet connection, slow down inside multi-tab browsers, or give bare glosses without explaining how a word works in Bahasa Indonesia. **KataBridge** runs natively on Windows 10/11 with the entire bilingual lexicon and **Kamus Besar Bahasa Indonesia (KBBI Edisi VI)** stored locally for sub-millisecond (`0.79 ms` p95 on release benchmark queries) lookups and zero startup network calls. Its read-only core database stays separate from your personal `user.db`, so custom words, bookmarks, history, and imported packs survive core updates untouched.
 
 <p align="center">
   <img src="docs/assets/katabridge-signature.jpg" alt="KataBridge Signature Banner illustrating Indonesian KBBI VI dictionary pages bridging across to English typography and the Compact lookup bar" width="100%" />
@@ -48,8 +48,8 @@ Most dictionary tools either need an active internet connection, slow down insid
   <img src="docs/assets/katabridge-features.jpg" alt="KataBridge Four-Column Features Banner highlighting 489K entries, SQLite FTS5 and Sastrawi morphology, Compact 500x400 mode, and Smart Settings" width="100%" />
 </p>
 
-1. **489K+ Bilingual Entries paired with KBBI Edisi VI**
-   Includes **489,099** entries (`247,611` English / `241,488` Indonesian), **1,162,422** senses, **230,054** KBBI VI definitions, **34,022** bilingual phrases, and **432,118** inflected forms. Looking up an English term displays Indonesian translations, authoritative **KBBI VI** explanations (`Penjelasan Bahasa Indonesia`), and separated English definitions on one printed sheet.
+1. **490K+ Bilingual Entries paired with KBBI Edisi VI**
+   Includes **490,727** entries (`247,611` English / `243,116` Indonesian), **1,038,969** senses, **238,286** KBBI Edisi VI (`6.2.0`) definitions, **34,022** bilingual phrases, and **433,931** inflected forms. Looking up an English term displays Indonesian translations, authoritative **KBBI VI** explanations (`Penjelasan Bahasa Indonesia`), and separated English definitions on one printed sheet.
 
 2. **Sub-Millisecond Search, Stemming & Typo Recovery**
    Prepared memory-mapped SQLite FTS5 queries strip Indonesian `me-`, `di-`, `ter-`, `ber-`, and `-kan` affixes using a Sastrawi root guard alongside English stemming, compound space-split detection, and bounded Levenshtein typo suggestions.
@@ -85,16 +85,16 @@ Pre-built installers, portable archives, and `SHA256SUMS.txt` manifests are publ
 
 | Platform | Package Type | Artifact | Install & Runtime Notes |
 | --- | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | Installer (Recommended) | `KataBridge_1.0.0_x64-setup.exe` | NSIS setup (`62.51 MiB`); installs per-user with Start Menu icons & uninstaller |
-| **Windows 10 / 11 (x64)** | MSI Installer | `KataBridge_1.0.0_x64_en-US.msi` | WiX installer (`91.86 MiB`) for standard Windows deployment |
-| **Windows 10 / 11 (x64)** | Portable ZIP | `KataBridge_1.0.0_x64_portable.zip` | Unzip and run `KataBridge.exe` directly with local `resources/katabridge-core.db` (`275.11 MiB` uncompressed) |
-| **macOS 10.15+ (Universal)** | Disk Image | `KataBridge_1.0.0_universal.dmg` | Supports both Apple Silicon (`arm64`) & Intel (`x86_64`); first run on unsigned builds: **right-click → Open** |
-| **macOS 10.15+ (Universal)** | App Archive | `KataBridge_1.0.0_universal.app.tar.gz` | Direct `.app` tarball; user data stores under `~/Library/Application Support` |
-| **Linux (Universal, x64)** | AppImage | `KataBridge_1.0.0_amd64.AppImage` | Portable distro-agnostic bundle (`chmod +x` then run) |
-| **Linux (Debian / Ubuntu)** | `.deb` Package | `KataBridge_1.0.0_amd64.deb` | `sudo apt install ./KataBridge_1.0.0_amd64.deb` |
-| **Linux (Fedora / RHEL)** | `.rpm` Package | `KataBridge-1.0.0-1.x86_64.rpm` | `sudo dnf install ./KataBridge-1.0.0-1.x86_64.rpm` |
+| **Windows 10 / 11 (x64)** | Installer (Recommended) | `KataBridge_1.1.0_x64-setup.exe` | NSIS setup; installs per-user with Start Menu icons & uninstaller |
+| **Windows 10 / 11 (x64)** | MSI Installer | `KataBridge_1.1.0_x64_en-US.msi` | WiX installer for standard Windows deployment |
+| **Windows 10 / 11 (x64)** | Portable ZIP | `KataBridge_1.1.0_x64_portable.zip` | Unzip and run `KataBridge.exe` directly with local `resources/katabridge-core.db` (`202.08 MiB` uncompressed) |
+| **macOS 10.15+ (Universal)** | Disk Image | `KataBridge_1.1.0_universal.dmg` | Supports both Apple Silicon (`arm64`) & Intel (`x86_64`); first run on unsigned builds: **right-click → Open** |
+| **macOS 10.15+ (Universal)** | App Archive | `KataBridge_1.1.0_universal.app.tar.gz` | Direct `.app` tarball; user data stores under `~/Library/Application Support` |
+| **Linux (Universal, x64)** | AppImage | `KataBridge_1.1.0_amd64.AppImage` | Portable distro-agnostic bundle (`chmod +x` then run) |
+| **Linux (Debian / Ubuntu)** | `.deb` Package | `KataBridge_1.1.0_amd64.deb` | `sudo apt install ./KataBridge_1.1.0_amd64.deb` |
+| **Linux (Fedora / RHEL)** | `.rpm` Package | `KataBridge-1.1.0-1.x86_64.rpm` | `sudo dnf install ./KataBridge-1.1.0-1.x86_64.rpm` |
 
-> Why are Windows/macOS/Linux installers smaller than the `275.11 MiB` core SQLite file? Installer formats compress repetitive FTS5 index pages during packaging and unpack `katabridge-core.db` on install. Note: automatic Win32 clipboard monitoring is currently Windows-only; macOS and Linux builds launch with full search, shortcuts, tray, themes, and custom packs.
+> Why are Windows/macOS/Linux installers smaller than the `202.08 MiB` core SQLite file? Installer formats compress repetitive FTS5 index pages during packaging and unpack `katabridge-core.db` on install. Note: automatic Win32 clipboard monitoring is currently Windows-only; macOS and Linux builds launch with full search, shortcuts, tray, themes, and custom packs.
 
 ---
 
@@ -115,7 +115,7 @@ See [implementations.md](implementations.md) for the complete architecture, sche
 Requires **Python 3.10+** (standard library only), **Node.js 20+**, **Rust (`cargo`)**, and the Windows WebView2 runtime. Running `build_dataset.py` downloads and caches raw open-source corpora into `inputs/raw/`:
 
 ```powershell
-# 1. Build the compacted core dictionary (489K entries) & sync src-tauri/resources/katabridge-core.db
+# 1. Build the compacted core dictionary (490K+ entries) & sync src-tauri/resources/katabridge-core.db
 python pipeline/build_dataset.py --profile full
 
 # Optional profiles:
@@ -141,5 +141,5 @@ cargo test --release --manifest-path src-tauri/Cargo.toml search::tests::test_re
 ## Privacy, Licensing & Author
 
 - **Local & Private:** Zero telemetry, zero cloud accounts, and zero background network requests during startup or dictionary lookup. Network access occurs only when running **Check for updates** with a user-configured manifest URL in Settings.
-- **Software & Corpus Licenses:** Application and pipeline source code is licensed under the [MIT License](LICENSE). The default compiled core corpus combines open-source Wiktionary, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia, and Outparse datasets with **KBBI Edisi VI** reference data (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`). For strictly OSI/CC-BY-SA-only distribution, rebuild with `--no-kbbi`; see [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+- **Software & Corpus Licenses:** Application and pipeline source code is licensed under the [MIT License](LICENSE). The default compiled core corpus combines open-source Wiktionary, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia, and Outparse datasets with the **KBBI Edisi VI** reference corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI). For strictly OSI/CC-BY-SA-only distribution, rebuild with `--no-kbbi`; see [docs/DATA_LICENSES.md](docs/DATA_LICENSES.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 - **Author:** Created and maintained by **Benedictus Reynaldo Hartanto** ([@benedictusrey](https://github.com/benedictusrey)).

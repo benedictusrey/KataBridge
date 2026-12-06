@@ -654,7 +654,7 @@ export function createDialogControllers(api, store) {
     const copy = el('div', 'about-copy');
     const titleRow = el('div', 'about-title-row');
     titleRow.appendChild(el('h3', 'about-name', 'KataBridge'));
-    titleRow.appendChild(el('span', 'about-version', 'v1.0.0'));
+    titleRow.appendChild(el('span', 'about-version', 'v1.1.0'));
     copy.appendChild(titleRow);
     copy.appendChild(
       el(
@@ -751,7 +751,7 @@ export function createDialogControllers(api, store) {
       el(
         'p',
         'state-copy',
-        'Application source licensed under MIT. Lexical corpus combines open-source Wiktionary, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia, and Outparse datasets with the KBBI Edisi VI reference corpus (Kemendikdasmen RI via Definisi/kbbi).'
+        'Application source licensed under MIT. Lexical corpus combines open-source Wiktionary, Wordnet Bahasa, Princeton WordNet 3.0, Sastrawi, Wikidepia, and Outparse datasets with the KBBI Edisi VI reference corpus (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI).'
       )
     );
     body.appendChild(licenseSec);

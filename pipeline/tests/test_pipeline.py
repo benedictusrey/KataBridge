@@ -946,6 +946,122 @@ class TestPipeline(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_compaction_optimizations_preserve_kbbi_and_bilingual_quality(self) -> None:
+        conn = self._new_db()
+        try:
+            page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+            self.assertEqual(page_size, 16384)
+
+            forms_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'forms'"
+            ).fetchone()[0]
+            self.assertIn("WITHOUT ROWID", forms_sql.upper())
+            idx_forms_norm = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_forms_norm'"
+            ).fetchone()
+            self.assertIsNone(idx_forms_norm)
+
+            en_bi_id = build_dataset.upsert_entry(
+                conn, "run", "en", None, "From Old English rinnan.", "enwiktionary"
+            )
+            build_dataset.add_sense(
+                conn,
+                en_bi_id,
+                "verb",
+                "id",
+                "berlari",
+                examples=["ex1", "ex2", "ex3"],
+                synonyms=["s1", "s2", "s3", "s4", "s5", "s6", "s7"],
+                antonyms=["a1", "a2", "a3", "a4", "a5"],
+                tags=["countable", "transitive", "informal", "sport", "common", "extra"],
+                source="enwiktionary",
+            )
+            for i in range(1, 6):
+                build_dataset.add_sense(
+                    conn,
+                    en_bi_id,
+                    "verb",
+                    "en",
+                    f"English sense {i}",
+                    examples=[f"ex{i}_1", f"ex{i}_2"],
+                    source="enwiktionary",
+                )
+            build_dataset.add_form(conn, en_bi_id, "running", "participle, present")
+            build_dataset.add_form(conn, en_bi_id, "running", "duplicate ignored")
+
+            en_mono_id = build_dataset.upsert_entry(
+                conn, "widget", "en", None, "Uncertain 19th-century origin.", "enwiktionary"
+            )
+            for i in range(1, 6):
+                build_dataset.add_sense(
+                    conn,
+                    en_mono_id,
+                    "noun",
+                    "en",
+                    f"Gadget meaning {i}",
+                    source="enwiktionary",
+                )
+
+            id_entry = build_dataset.upsert_entry(
+                conn, "makan", "id", None, "Dari bahasa Melayu.", "kbbi_v6"
+            )
+            for i in range(1, 6):
+                build_dataset.add_sense(
+                    conn,
+                    id_entry,
+                    "verba",
+                    "id",
+                    f"Arti KBBI {i}",
+                    examples=["contoh 1", "contoh 2", "contoh 3"],
+                    source="kbbi_v6",
+                )
+
+            build_dataset.finalize_db(conn, {"profile": "full", "schema_version": "1"})
+
+            bi_id_row = conn.execute(
+                "SELECT synonyms_json, antonyms_json, tags_json, examples_json, source FROM senses WHERE entry_id = ? AND target_lang = 'id'",
+                (en_bi_id,),
+            ).fetchone()
+            self.assertEqual(len(json.loads(bi_id_row[0])), 5)
+            self.assertEqual(len(json.loads(bi_id_row[1])), 4)
+            tags = json.loads(bi_id_row[2])
+            self.assertEqual(tags, ["informal", "sport", "common"])
+            self.assertEqual(len(json.loads(bi_id_row[3])), 2)
+            self.assertEqual(bi_id_row[4], "")
+
+            bi_en_count = conn.execute(
+                "SELECT COUNT(*) FROM senses WHERE entry_id = ? AND target_lang = 'en'",
+                (en_bi_id,),
+            ).fetchone()[0]
+            self.assertEqual(bi_en_count, 2)
+
+            mono_en_count = conn.execute(
+                "SELECT COUNT(*) FROM senses WHERE entry_id = ? AND target_lang = 'en'",
+                (en_mono_id,),
+            ).fetchone()[0]
+            self.assertEqual(mono_en_count, 3)
+
+            bi_ety = conn.execute("SELECT etymology FROM entries WHERE id = ?", (en_bi_id,)).fetchone()[0]
+            mono_ety = conn.execute("SELECT etymology FROM entries WHERE id = ?", (en_mono_id,)).fetchone()[0]
+            self.assertEqual(bi_ety, "From Old English rinnan.")
+            self.assertIsNone(mono_ety)
+
+            form_label = conn.execute(
+                "SELECT form_label FROM forms WHERE entry_id = ? AND form_norm = 'running'",
+                (en_bi_id,),
+            ).fetchone()[0]
+            self.assertEqual(form_label, "pres. part.")
+
+            kbbi_rows = conn.execute(
+                "SELECT examples_json, source FROM senses WHERE entry_id = ? ORDER BY sense_order ASC",
+                (id_entry,),
+            ).fetchall()
+            self.assertEqual(len(kbbi_rows), 5)
+            self.assertTrue(all(r[1] == "kbbi_v6" for r in kbbi_rows))
+            self.assertEqual(len(json.loads(kbbi_rows[0][0])), 2)
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

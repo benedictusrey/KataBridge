@@ -215,6 +215,50 @@ def upsert_entry(
     return int(cur.lastrowid)
 
 
+_NOISY_WIKT_TAGS = frozenset(
+    {
+        "countable",
+        "uncountable",
+        "transitive",
+        "intransitive",
+        "ambitransitive",
+        "ditransitive",
+        "comparable",
+        "not-comparable",
+        "canonical",
+        "usually",
+        "chiefly",
+        "often",
+        "plural",
+        "singular",
+        "present",
+        "past",
+        "participle",
+        "reflexive",
+        "ergative",
+        "stative",
+        "attributive",
+        "predicative",
+        "postpositive",
+        "in-plural",
+        "no-plural",
+        "error-unknown-tag",
+    }
+)
+
+_FORM_LABEL_COMPACT = {
+    "participle, past": "past part.",
+    "participle, present": "pres. part.",
+    "present, singular, third-person": "3sg",
+    "alternative, obsolete": "alt.",
+    "alternative": "alt.",
+    "misspelling": "missp.",
+    "alternative, archaic": "archaic",
+}
+
+_COMPACT_SENSE_SOURCES = frozenset({"enwiktionary", "wordnet_bahasa", "wordnet_en_30"})
+
+
 def add_sense(
     conn: sqlite3.Connection,
     entry_id: int,
@@ -258,10 +302,22 @@ def add_sense(
 
     pos_clean = _clean_text(pos).lower() or None
     source_clean = _clean_text(source)
-    examples_list = _dedup_strings(examples)
-    synonyms_list = _dedup_strings(synonyms)
-    antonyms_list = _dedup_strings(antonyms)
-    tags_list = _dedup_strings(tags)
+    examples_cap = (
+        1
+        if (
+            source_clean in {"wordnet_bahasa", "wordnet_en_30"}
+            or (source_clean == "enwiktionary" and target_lang == "en")
+        )
+        else 2
+    )
+    examples_list = _dedup_strings(examples)[:examples_cap]
+    synonyms_list = _dedup_strings(synonyms)[:5]
+    antonyms_list = _dedup_strings(antonyms)[:4]
+    tags_raw = _dedup_strings(tags)
+    if source_clean == "enwiktionary":
+        tags_raw = [t for t in tags_raw if t.lower() not in _NOISY_WIKT_TAGS]
+    tags_list = tags_raw[:3]
+    stored_source = "" if source_clean in _COMPACT_SENSE_SOURCES else source_clean
 
     cur = conn.execute(
         """
@@ -280,7 +336,7 @@ def add_sense(
             json.dumps(synonyms_list, ensure_ascii=False) if synonyms_list else None,
             json.dumps(antonyms_list, ensure_ascii=False) if antonyms_list else None,
             json.dumps(tags_list, ensure_ascii=False) if tags_list else None,
-            source_clean,
+            stored_source,
         ),
     )
     return int(cur.lastrowid)
@@ -295,15 +351,15 @@ def add_form(
     form_norm = normalize_key(form_text)
     if not form_norm or form_norm == "-":
         return
-    exists = conn.execute(
-        "SELECT 1 FROM forms WHERE form_norm = ? AND entry_id = ? LIMIT 1",
-        (form_norm, entry_id),
-    ).fetchone()
-    if exists is not None:
-        return
-    label_clean = _clean_text(form_label) or None
+    raw_label = _clean_text(form_label)
+    if raw_label:
+        label_clean = _FORM_LABEL_COMPACT.get(raw_label.lower(), raw_label)
+        if len(label_clean) > 24:
+            label_clean = label_clean[:24].rstrip()
+    else:
+        label_clean = None
     conn.execute(
-        "INSERT INTO forms (form_norm, entry_id, form_label) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO forms (form_norm, entry_id, form_label) VALUES (?, ?, ?)",
         (form_norm, entry_id, label_clean),
     )
 
@@ -1329,7 +1385,7 @@ def parse_kbbi_v6_makna(
 
 
 def ingest_kbbi_v6(json_path_or_iter: Path | str | Iterable[dict], conn: sqlite3.Connection) -> None:
-    """Ingest Definisi/kbbi v6 JSON records into entries, senses, forms, and spell_lexicon."""
+    """Ingest KBBI Edisi VI JSON records into entries, senses, forms, and spell_lexicon."""
     if isinstance(json_path_or_iter, (str, Path)):
         with open(json_path_or_iter, "rt", encoding="utf-8", errors="replace") as fh:
             records = json.load(fh)
@@ -1437,8 +1493,48 @@ def compute_counts(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def finalize_db(conn: sqlite3.Connection, schema_meta: dict) -> dict[str, int]:
-    """Prune zero-sense orphans, rebuild & optimize FTS5 indexes, write meta, ANALYZE, and VACUUM."""
+    """Compact tail senses/etymology, prune orphans, rebuild & optimize FTS5, ANALYZE, and VACUUM."""
     conn.commit()
+    # Keep all bilingual (target_lang='id') and Indonesian senses untouched; cap trailing EN->EN senses
+    conn.execute(
+        """
+        DELETE FROM senses
+        WHERE id IN (
+            SELECT ranked.id
+            FROM (
+                SELECT s.id,
+                       ROW_NUMBER() OVER (PARTITION BY s.entry_id ORDER BY s.sense_order ASC, s.id ASC) AS rn,
+                       EXISTS (
+                           SELECT 1 FROM senses sb
+                           WHERE sb.entry_id = s.entry_id AND sb.target_lang = 'id'
+                       ) AS has_id
+                FROM senses s
+                JOIN entries e ON e.id = s.entry_id
+                WHERE e.lang = 'en' AND s.target_lang = 'en'
+            ) ranked
+            WHERE ranked.rn > CASE WHEN ranked.has_id THEN 2 ELSE 3 END
+        )
+        """
+    )
+    # Drop verbose etymologies on English-monolingual-only entries; cap remaining long etymologies
+    conn.execute(
+        """
+        UPDATE entries
+        SET etymology = NULL
+        WHERE lang = 'en'
+          AND etymology IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM senses s WHERE s.entry_id = entries.id AND s.target_lang = 'id'
+          )
+        """
+    )
+    conn.execute(
+        """
+        UPDATE entries
+        SET etymology = rtrim(substr(etymology, 1, 139)) || '…'
+        WHERE etymology IS NOT NULL AND length(etymology) > 140
+        """
+    )
     conn.execute(
         "DELETE FROM entries WHERE NOT EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = entries.id)"
     )
@@ -1650,7 +1746,7 @@ def _resolve_source_files(
         else:
             local_rel = src.get("local_path") or src["filename"]
             target = base_dir / local_rel
-            if fixtures_dir is None:
+            if fixtures_dir is None and src.get("url"):
                 _download_with_resume(src["url"], target)
             resolved[src_id] = target
 

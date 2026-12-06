@@ -85,7 +85,7 @@ Repository root\
 
 | Source ID | Dataset | Role | License | Profiles |
 | :--- | :--- | :--- | :--- | :--- |
-| `kbbi_v6` | KBBI Edisi VI (`Definisi/kbbi/kbbi_v6_data.json`, 194,692 raw records) | Primary authoritative Indonesian monolingual definitions, POS/domain/register tags, variants & derivatives | KBBI VI (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via `Definisi/kbbi`) | `fast`, `full` |
+| `kbbi_v6` | KBBI Edisi VI (`kbbi_v6_data.json`, 6.2.0, 196,195 raw records) | Primary authoritative Indonesian monolingual definitions, POS/domain/register tags, variants & derivatives | KBBI VI (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI) | `fast`, `full` |
 | `idwiktionary` | Kaikki Indonesian Wiktionary (`id-extract.jsonl.gz`) | Indonesian definitions, IPA, etymology, English glosses & reverse translations | CC-BY-SA-4.0 / GFDL | `fast`, `full` |
 | `wordnet_bahasa` | Wordnet Bahasa (`wn-msa-all.tab`, `I`/`B` + `Y`/`O` quality filter) | Aligned Indonesian ↔ English synset translations & bilingual phrases | MIT | `fast`, `full` |
 | `wordnet_id_def` | Wordnet Bahasa Indonesian Definitions (`wn-ind-def.tab`) | Indonesian synset definitions for aligned words | MIT | `fast`, `full` |
@@ -116,26 +116,27 @@ Builds also support `--no-kbbi` to produce strictly OSI/CC-BY-SA-redistributable
 
 ### 3.3 Compacted SQLite Schema (`pipeline/schema.sql`)
 
-Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -> 275.11 MiB** (**-38.6%**) without losing any Indonesian/KBBI VI coverage or bilingual pairs:
+Key size & speed optimizations reducing `katabridge-core.db` from **448.07 MiB -> 275.11 MiB -> 202.08 MiB** (**-54.9%** cumulative) without losing any Indonesian/KBBI VI coverage or bilingual pairs:
 
-- `PRAGMA page_size = 8192;` (better B-tree fan-out and compression density for release installers).
-- `spell_lexicon` uses `WITHOUT ROWID` on `PRIMARY KEY(word_norm, lang)`.
+- `PRAGMA page_size = 16384;` (larger B-tree fan-out and higher LZMA/deflate compression density).
+- `spell_lexicon` (`PRIMARY KEY(word_norm, lang)`) and `forms` (`PRIMARY KEY(form_norm, entry_id)`, dropping redundant `idx_forms_norm`) both use `WITHOUT ROWID`.
 - Dropped redundant `idx_senses_entry`; `idx_senses_entry_target_source ON senses(entry_id, target_lang, source)` covers both `entry_id`-only scans and `(entry_id, target_lang, source)` KBBI VI priority sorts.
+- Bounded per-sense metadata arrays (`synonyms_json <= 5`, `antonyms_json <= 4`, `tags_json <= 3` after stripping noisy Wiktionary grammar flags, `examples_json <= 1` for WordNet / EN->EN Wiktionary), shortened verbose `form_label` strings, cleared redundant EN-monolingual-only `etymology` / trailing EN->EN senses past rank 2–3, and left bulky non-KBBI `senses.source` strings blank.
 - `entries_fts` uses `(headword UNINDEXED, headword_norm, content='entries', content_rowid='id', detail=none, columnsize=0)` and `phrases_fts` uses `(text_id, text_en, content='phrases', content_rowid='id', detail=none, columnsize=0)` followed by FTS5 `'optimize'`.
 
 ### 3.4 Current Production Build Metrics (`outputs/manifest.json`)
 
-- **Build Profile:** `full` (`2026-12-05T11:18:46Z`)
-- **File Size:** `288,473,088` bytes (`275.11 MiB`)
-- **SHA-256:** `22037a9790f53b11716192864b45f1a6068a91aafc51145a671c9e1729a5d0be` (identical across `outputs/katabridge-core.db`, `src-tauri/resources/katabridge-core.db`, and `outputs/release/katabridge-core.db`)
+- **Build Profile:** `full` (`2026-12-06T10:08:15Z`)
+- **File Size:** `211,894,272` bytes (`202.08 MiB`, gzipped `68.84 MiB`)
+- **SHA-256:** `c9c750099bd2b92361f02788755d83f6abe9ccc5eac1d752265eac5c416da8e1` (identical across `outputs/katabridge-core.db`, `src-tauri/resources/katabridge-core.db`, and `outputs/release/katabridge-core.db`)
 - **Counts:**
-  - Total entries: **489,099** (`247,611` EN, `241,488` ID)
-  - Total senses: **1,162,422** (`749,062` target EN, `413,360` target ID)
-  - Indonesian monolingual senses: **305,798** (**230,054** KBBI VI senses)
-  - Inflected/variant forms: **432,118**
+  - Total entries: **490,727** (`247,611` EN, `243,116` ID)
+  - Total senses: **1,038,969** (`617,415` target EN, `421,554` target ID)
+  - Indonesian monolingual senses: **313,992** (**238,286** KBBI VI senses)
+  - Inflected/variant forms: **433,931**
   - Bilingual phrases: **34,022**
-  - Spell lexicon: **232,733** (**29,932** Sastrawi ID roots)
-  - Integrity & hygiene: `PRAGMA integrity_check = ok`, `page_size = 8192`, `0` orphan/zero-sense rows, `0` self-referential senses.
+  - Spell lexicon: **234,389** (**29,932** Sastrawi ID roots)
+  - Integrity & hygiene: `PRAGMA integrity_check = ok`, `page_size = 16384`, `0` orphan/zero-sense rows, `0` self-referential senses.
 
 ---
 
@@ -239,13 +240,14 @@ npx tauri build
 
 | Check / Artifact | Measured Result |
 | :--- | :--- |
-| `pipeline/tests/test_pipeline.py` | **13/13 passed** (`test_kbbi_v6_*`, pruning noise vs living vocab, FTS5, Sastrawi, WordNet, community pack, resume download) |
-| `frontend/tests/{state,render}.test.js` | **15/15 passed** (states, race guards, Compact Mode lazy `<details>`, idle chips, humanized sources, KBBI VI plate, XSS safety) |
+| `pipeline/tests/test_pipeline.py` | **14/14 passed** (`test_compaction_optimizations_*`, `test_kbbi_v6_*`, pruning noise vs living vocab, FTS5, Sastrawi, WordNet, community pack, resume download) |
+| `frontend/tests/{state,render}.test.js` | **16/16 passed** (states, race guards, Compact Mode lazy `<details>`, idle chips, humanized sources, KBBI VI plate, XSS safety) |
 | Hallmark `sloplint.mjs` (static editorial app) | **0 FAIL, 0 REFLEX, 0 WARN** |
 | Impeccable `detect --json` | **`[]` (0 findings)** |
-| `src-tauri` unit tests | **30 passed, 0 failed** (1 ignored release-DB test run separately) |
-| Release real-DB benchmark (21 queries) | **`p95 = 0.84 ms`** (`0.28–0.90 ms`), KBBI VI explanations hydrated on `anytime`, `computer`, `freedom`, `algorithm`, `podcast`, `beautiful` |
-| [katabridge-core.db](file:///./outputs/release/katabridge-core.db) | **288,473,088 bytes** (`275.11 MiB`), SHA-256 `22037a9790f53b11716192864b45f1a6068a91aafc51145a671c9e1729a5d0be` |
-| [KataBridge.exe](file:///./outputs/release/KataBridge.exe) | **16,462,336 bytes** |
-| [KataBridge_1.0.0_x64-setup.exe](file:///./outputs/release/KataBridge_1.0.0_x64-setup.exe) | **65,348,557 bytes** (`62.32 MiB`) |
-| [KataBridge_1.0.0_x64_en-US.msi](file:///./outputs/release/KataBridge_1.0.0_x64_en-US.msi) | **95,715,328 bytes** (`91.28 MiB`) |
+| `src-tauri` unit tests | **32 passed, 0 failed** (1 ignored release-DB test run separately) |
+| Release real-DB benchmark (21 queries) | **`p95 = 0.79 ms`** (`0.29–0.85 ms`), KBBI VI explanations hydrated on `anytime`, `computer`, `freedom`, `algorithm`, `podcast`, `beautiful` |
+| [katabridge-core.db](file:///./outputs/release/katabridge-core.db) | **211,894,272 bytes** (`202.08 MiB`), SHA-256 `c9c750099bd2b92361f02788755d83f6abe9ccc5eac1d752265eac5c416da8e1` |
+| [KataBridge.exe](file:///./outputs/release/KataBridge.exe) | **16,472,576 bytes** |
+| [KataBridge_1.1.0_x64-setup.exe](file:///./outputs/release/KataBridge_1.1.0_x64-setup.exe) | **54,938,017 bytes** (`52.39 MiB`) |
+| [KataBridge_1.1.0_x64_en-US.msi](file:///./outputs/release/KataBridge_1.1.0_x64_en-US.msi) | **79,736,832 bytes** (`76.04 MiB`) |
+| [KataBridge_1.1.0_x64_portable.zip](file:///./outputs/release/KataBridge_1.1.0_x64_portable.zip) | **78,711,001 bytes** (`75.06 MiB`) |

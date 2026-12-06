@@ -3,10 +3,9 @@
   "sources": [
     {
       "id": "kbbi_v6",
-      "name": "KBBI Edisi VI (via Definisi/kbbi)",
-      "url": "https://raw.githubusercontent.com/Definisi/kbbi/master/kbbi_v6_data.json",
+      "name": "KBBI Edisi VI (6.2.0)",
       "local_path": "kbbi_v6_data.json",
-      "license": "KBBI VI (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI, via Definisi/kbbi)",
+      "license": "KBBI VI (Badan Pengembangan dan Pembinaan Bahasa, Kemendikdasmen RI)",
       "profiles": ["fast", "full"]
     },
     {
