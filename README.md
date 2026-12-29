@@ -16,6 +16,7 @@
   <img alt="Sub-millisecond SQLite FTS5" src="https://img.shields.io/badge/lookup-Sub--ms%20FTS5-1D2430?style=flat-square" />
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-1D2430?style=flat-square" />
   <a href="https://github.com/benedictusrey"><img alt="Author benedictusrey" src="https://img.shields.io/badge/author-%40benedictusrey-141920?style=flat-square&amp;logo=github" /></a>
+  <a href="https://buymeacoffee.com/benedictusrey"><img src="https://img.shields.io/badge/Sponsor-Buy%20Me%20a%20Coffee-2b3140?style=flat-square&logo=githubsponsors&logoColor=ea4aaa" alt="Sponsor on Buy Me a Coffee" /></a>
 </p>
 
 <p align="center">
